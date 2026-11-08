@@ -1,0 +1,1100 @@
+{
+  "version": "1.0.0",
+  "population": {
+    "states": {
+      "constructed": {
+        "pointer": "0x1400000",
+        "effect_pointer": "0x1404a20",
+        "effect_count": 0,
+        "modifier_pointer": "0x0",
+        "modifier_count": 0,
+        "dex_modifier": null,
+        "mp": 0,
+        "soul_xp": 0,
+        "soul_level": 0,
+        "base_float_bits": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "derived": {
+          "0x45f8": 0,
+          "0x45fc": 0,
+          "0x4600": 0,
+          "0x4604": 0,
+          "0x48d4": 0,
+          "0x48d8": 0
+        }
+      },
+      "read": {
+        "pointer": "0x1400000",
+        "effect_pointer": "0x1404a20",
+        "effect_count": 0,
+        "modifier_pointer": "0x0",
+        "modifier_count": 0,
+        "dex_modifier": null,
+        "mp": 100,
+        "soul_xp": 100,
+        "soul_level": 1,
+        "base_float_bits": [
+          1105199104,
+          1106771968,
+          1108082688,
+          1108869120
+        ],
+        "derived": {
+          "0x45f8": 15,
+          "0x45fc": 16,
+          "0x4600": 17,
+          "0x4604": 18,
+          "0x48d4": 0,
+          "0x48d8": 1
+        },
+        "dex": 16,
+        "intelligence": 17,
+        "maximum_mp": 51
+      },
+      "attached_empty": {
+        "pointer": "0x1400000",
+        "effect_pointer": "0x1404a20",
+        "effect_count": 0,
+        "modifier_pointer": "0x0",
+        "modifier_count": 0,
+        "dex_modifier": null,
+        "mp": 100,
+        "soul_xp": 100,
+        "soul_level": 1,
+        "base_float_bits": [
+          1105199104,
+          1106771968,
+          1108082688,
+          1108869120
+        ],
+        "derived": {
+          "0x45f8": 15,
+          "0x45fc": 16,
+          "0x4600": 17,
+          "0x4604": 18,
+          "0x48d4": 0,
+          "0x48d8": 1
+        },
+        "dex": 16,
+        "intelligence": 17,
+        "maximum_mp": 51
+      },
+      "fresh_active_before_attach": {
+        "pointer": "0x1400000",
+        "effect_pointer": "0x1404a20",
+        "effect_count": 1,
+        "modifier_pointer": "0x0",
+        "modifier_count": 0,
+        "dex_modifier": null,
+        "mp": 100,
+        "soul_xp": 100,
+        "soul_level": 1,
+        "base_float_bits": [
+          1105199104,
+          1106771968,
+          1108082688,
+          1108869120
+        ],
+        "derived": {
+          "0x45f8": 15,
+          "0x45fc": 16,
+          "0x4600": 17,
+          "0x4604": 18,
+          "0x48d4": 0,
+          "0x48d8": 1
+        },
+        "dex": 16,
+        "intelligence": 17,
+        "maximum_mp": 51
+      },
+      "fresh_active_after_attach": {
+        "pointer": "0x1400000",
+        "effect_pointer": "0x1404a20",
+        "effect_count": 1,
+        "modifier_pointer": "0x14050f0",
+        "modifier_count": 3,
+        "dex_modifier": 5,
+        "mp": 100,
+        "soul_xp": 100,
+        "soul_level": 1,
+        "base_float_bits": [
+          1105199104,
+          1106771968,
+          1108082688,
+          1108869120
+        ],
+        "derived": {
+          "0x45f8": 15,
+          "0x45fc": 16,
+          "0x4600": 17,
+          "0x4604": 18,
+          "0x48d4": 0,
+          "0x48d8": 1
+        },
+        "dex": 21,
+        "intelligence": 17,
+        "maximum_mp": 51
+      },
+      "same_actor_reread": {
+        "pointer": "0x1400000",
+        "effect_pointer": "0x1404a20",
+        "effect_count": 2,
+        "modifier_pointer": "0x14050f0",
+        "modifier_count": 3,
+        "dex_modifier": 5,
+        "mp": 100,
+        "soul_xp": 100,
+        "soul_level": 1,
+        "base_float_bits": [
+          1105199104,
+          1106771968,
+          1108082688,
+          1108869120
+        ],
+        "derived": {
+          "0x45f8": 15,
+          "0x45fc": 16,
+          "0x4600": 17,
+          "0x4604": 18,
+          "0x48d4": 0,
+          "0x48d8": 1
+        },
+        "dex": 21,
+        "intelligence": 17,
+        "maximum_mp": 51
+      }
+    },
+    "empty_writer_equal": true,
+    "active_writer_equal": true,
+    "wire": {
+      "empty_length": 504,
+      "active_length": 512,
+      "empty_sha256": "55856458efe8571b38b6f69d3f965419efbaa364f091a0fcac6b9bd9199d4f62",
+      "active_sha256": "629dcb4ddbb2404d9aca1043c3c3d154cdadbc8a5fffbadeb870d16e196e3937",
+      "effect_offset": 309,
+      "effect_hex": "01000000f604000000000000"
+    },
+    "original_edges": {
+      "0x4710a0": 1,
+      "0x471d70": 1,
+      "0x47cae0": 1,
+      "0x4757e0": 1,
+      "0x472710": 3,
+      "0x481970": 3,
+      "0x43de40": 1,
+      "0x47d720": 1,
+      "0x481e10": 10
+    },
+    "fresh_edges": {
+      "0x4710a0": 1,
+      "0x471d70": 1,
+      "0x47cae0": 1,
+      "0x4757e0": 1,
+      "0x472710": 3,
+      "0x481970": 3,
+      "0x43de40": 1,
+      "0x47d720": 1,
+      "0x481e10": 10
+    }
+  },
+  "local_owner": {
+    "legacy_mp85_clamped": {
+      "pointer": "0x1400000",
+      "effect_pointer": "0x1404a20",
+      "effect_count": 0,
+      "modifier_pointer": "0x0",
+      "modifier_count": 0,
+      "dex_modifier": null,
+      "mp": 51,
+      "soul_xp": 100,
+      "soul_level": 1,
+      "base_float_bits": [
+        1105199104,
+        1106771968,
+        1108082688,
+        1108869120
+      ],
+      "derived": {
+        "0x45f8": 15,
+        "0x45fc": 16,
+        "0x4600": 17,
+        "0x4604": 18,
+        "0x48d4": 0,
+        "0x48d8": 1
+      },
+      "dex": 16,
+      "intelligence": 17,
+      "maximum_mp": 51
+    },
+    "corrected_entry_parity": true,
+    "states": {
+      "initial": {
+        "pointer": "0x1400000",
+        "effect_pointer": "0x1404a20",
+        "effect_count": 0,
+        "modifier_pointer": "0x0",
+        "modifier_count": 0,
+        "dex_modifier": null,
+        "mp": 51,
+        "soul_xp": 100,
+        "soul_level": 1,
+        "base_float_bits": [
+          1105199104,
+          1106771968,
+          1108082688,
+          1108869120
+        ],
+        "derived": {
+          "0x45f8": 15,
+          "0x45fc": 16,
+          "0x4600": 17,
+          "0x4604": 18,
+          "0x48d4": 0,
+          "0x48d8": 1
+        },
+        "dex": 16,
+        "intelligence": 17,
+        "maximum_mp": 51
+      },
+      "success_batch": {
+        "pointer": "0x1400000",
+        "effect_pointer": "0x1404a20",
+        "effect_count": 1,
+        "modifier_pointer": "0x14050f0",
+        "modifier_count": 3,
+        "dex_modifier": 5,
+        "mp": 36,
+        "soul_xp": 110,
+        "soul_level": 1,
+        "base_float_bits": [
+          1105199104,
+          1106771968,
+          1108082688,
+          1108869120
+        ],
+        "derived": {
+          "0x45f8": 15,
+          "0x45fc": 16,
+          "0x4600": 17,
+          "0x4604": 18,
+          "0x48d4": 0,
+          "0x48d8": 1
+        },
+        "dex": 21,
+        "intelligence": 17,
+        "maximum_mp": 51
+      },
+      "level_up": {
+        "pointer": "0x1400000",
+        "effect_pointer": "0x1404a20",
+        "effect_count": 1,
+        "modifier_pointer": "0x14050f0",
+        "modifier_count": 3,
+        "dex_modifier": 5,
+        "mp": 36,
+        "soul_xp": 170,
+        "soul_level": 2,
+        "base_float_bits": [
+          1105723392,
+          1106771968,
+          1109131264,
+          1110179840
+        ],
+        "derived": {
+          "0x45f8": 15,
+          "0x45fc": 16,
+          "0x4600": 18,
+          "0x4604": 19,
+          "0x48d4": 0,
+          "0x48d8": 1
+        },
+        "dex": 21,
+        "intelligence": 18,
+        "maximum_mp": 54
+      },
+      "removed": {
+        "pointer": "0x1400000",
+        "effect_pointer": "0x1404a20",
+        "effect_count": 0,
+        "modifier_pointer": "0x14050f0",
+        "modifier_count": 3,
+        "dex_modifier": 0,
+        "mp": 36,
+        "soul_xp": 170,
+        "soul_level": 2,
+        "base_float_bits": [
+          1105723392,
+          1106771968,
+          1109131264,
+          1110179840
+        ],
+        "derived": {
+          "0x45f8": 15,
+          "0x45fc": 16,
+          "0x4600": 18,
+          "0x4604": 19,
+          "0x48d4": 0,
+          "0x48d8": 1
+        },
+        "dex": 16,
+        "intelligence": 18,
+        "maximum_mp": 54
+      }
+    },
+    "edges": {
+      "0x4710a0": 1,
+      "0x471d70": 1,
+      "0x47cae0": 1,
+      "0x4757e0": 1,
+      "0x472710": 2,
+      "0x481970": 2,
+      "0x43de40": 1,
+      "0x47d720": 1,
+      "0x481e10": 10,
+      "local_levelup_ui_boundary": 1,
+      "stat_growth_ui_boundary": 2,
+      "0x482110": 2
+    }
+  },
+  "maximum_mp": [
+    {
+      "class": 0,
+      "intelligence": 1,
+      "maximum_mp": 3,
+      "xp_cases": [
+        100,
+        169,
+        170
+      ],
+      "absolute_mp_boundary_checks": 4,
+      "maximum_mp_after_level2": 15
+    },
+    {
+      "class": 0,
+      "intelligence": 4,
+      "maximum_mp": 12,
+      "xp_cases": [
+        100,
+        169,
+        170
+      ],
+      "absolute_mp_boundary_checks": 4,
+      "maximum_mp_after_level2": 21
+    },
+    {
+      "class": 0,
+      "intelligence": 5,
+      "maximum_mp": 15,
+      "xp_cases": [
+        100,
+        169,
+        170
+      ],
+      "absolute_mp_boundary_checks": 4,
+      "maximum_mp_after_level2": 21
+    },
+    {
+      "class": 0,
+      "intelligence": 17,
+      "maximum_mp": 51,
+      "xp_cases": [
+        100,
+        169,
+        170
+      ],
+      "absolute_mp_boundary_checks": 4,
+      "maximum_mp_after_level2": 54
+    },
+    {
+      "class": 0,
+      "intelligence": 99,
+      "maximum_mp": 297,
+      "xp_cases": [
+        100,
+        169,
+        170
+      ],
+      "absolute_mp_boundary_checks": 4,
+      "maximum_mp_after_level2": 297
+    },
+    {
+      "class": 4,
+      "intelligence": 17,
+      "maximum_mp": 68,
+      "xp_cases": [
+        100,
+        169,
+        170
+      ],
+      "absolute_mp_boundary_checks": 4,
+      "maximum_mp_after_level2": 72
+    },
+    {
+      "class": 5,
+      "intelligence": 99,
+      "maximum_mp": 495,
+      "xp_cases": [
+        100,
+        169,
+        170
+      ],
+      "absolute_mp_boundary_checks": 4,
+      "maximum_mp_after_level2": 495
+    },
+    {
+      "class": 6,
+      "intelligence": 17,
+      "maximum_mp": 51,
+      "xp_cases": [
+        100,
+        169,
+        170
+      ],
+      "absolute_mp_boundary_checks": 4,
+      "maximum_mp_after_level2": 54
+    },
+    {
+      "class": 7,
+      "intelligence": 17,
+      "maximum_mp": 51,
+      "xp_cases": [
+        100,
+        169,
+        170
+      ],
+      "absolute_mp_boundary_checks": 4,
+      "maximum_mp_after_level2": 54
+    },
+    {
+      "class": 8,
+      "intelligence": 17,
+      "maximum_mp": 17,
+      "xp_cases": [
+        100,
+        169,
+        170
+      ],
+      "absolute_mp_boundary_checks": 4,
+      "maximum_mp_after_level2": 18
+    },
+    {
+      "class": 9,
+      "intelligence": 17,
+      "maximum_mp": 17,
+      "xp_cases": [
+        100,
+        169,
+        170
+      ],
+      "absolute_mp_boundary_checks": 4,
+      "maximum_mp_after_level2": 18
+    },
+    {
+      "class": 10,
+      "intelligence": 99,
+      "maximum_mp": 5,
+      "xp_cases": [
+        100,
+        169,
+        170
+      ],
+      "absolute_mp_boundary_checks": 4,
+      "maximum_mp_after_level2": 5
+    },
+    {
+      "class": 11,
+      "intelligence": 17,
+      "maximum_mp": 51,
+      "xp_cases": [
+        100,
+        169,
+        170
+      ],
+      "absolute_mp_boundary_checks": 4,
+      "maximum_mp_after_level2": 54
+    },
+    {
+      "class": 255,
+      "intelligence": 17,
+      "maximum_mp": 51,
+      "xp_cases": [
+        100,
+        169,
+        170
+      ],
+      "absolute_mp_boundary_checks": 4,
+      "maximum_mp_after_level2": 54
+    }
+  ],
+  "k_to_sender": {
+    "online_flag": 1,
+    "outbound": [
+      "4b02000000000800",
+      "3902000070100000700e000008000000",
+      "310200007010700e0019044f010759f604190019"
+    ],
+    "parsed_action": {
+      "kind": 4,
+      "args": [
+        [
+          7,
+          1270
+        ]
+      ],
+      "path": []
+    },
+    "mp_before": 51,
+    "mp_after_request": 51,
+    "mp_after_server_success": 36,
+    "edges": {
+      "0x4710a0": 1,
+      "0x471d70": 1,
+      "0x47cae0": 1,
+      "0x4757e0": 1,
+      "0x472710": 1,
+      "0x481970": 1,
+      "0x43de40": 1,
+      "0x47d720": 1,
+      "0x481e10": 10,
+      "0x4a1760": 1,
+      "0x47da30": 1,
+      "0x47b1d0": 1,
+      "0x445930": 1,
+      "0x451a90": 1,
+      "0x47e290": 1
+    },
+    "limits": [
+      "No animation renderer or native key/mouse GUI is exercised.",
+      "47e770 conditional half-cost is a separate direct/offline branch, not an observed online optimistic debit."
+    ]
+  },
+  "held_expiry": {
+    "states": {
+      "active": {
+        "dex": 21,
+        "defense": 9,
+        "cached_defense": 9,
+        "effect_count": 1,
+        "held": 0,
+        "slot_pointer": "0x1404c40",
+        "cursors": [
+          "0x0",
+          "0x0",
+          "0x0"
+        ]
+      },
+      "held": {
+        "dex": 21,
+        "defense": 0,
+        "cached_defense": 0,
+        "effect_count": 1,
+        "held": 4,
+        "slot_pointer": "0x1404c40",
+        "cursors": [
+          "0x1404c40",
+          "0x0",
+          "0x0"
+        ]
+      },
+      "expired_held": {
+        "dex": 16,
+        "defense": 0,
+        "cached_defense": 0,
+        "effect_count": 0,
+        "held": 4,
+        "slot_pointer": "0x1404c40",
+        "cursors": [
+          "0x1404c40",
+          "0x0",
+          "0x0"
+        ]
+      },
+      "cancelled": {
+        "dex": 16,
+        "defense": 9,
+        "cached_defense": 9,
+        "effect_count": 0,
+        "held": 0,
+        "slot_pointer": "0x1404c40",
+        "cursors": [
+          "0x0",
+          "0x0",
+          "0x0"
+        ]
+      }
+    },
+    "edges": {
+      "0x4710a0": 1,
+      "0x471d70": 1,
+      "0x47cae0": 1,
+      "0x4757e0": 1,
+      "0x472710": 1,
+      "0x481970": 3,
+      "0x43de40": 1,
+      "0x47d720": 1,
+      "0x481e10": 4,
+      "0x429420": 2,
+      "0x482110": 2
+    },
+    "cancel_429420_executed": true
+  },
+  "growth": {
+    "soul_growth_coefficients": [
+      1,
+      0,
+      4,
+      5
+    ],
+    "rows": [
+      {
+        "starting_levels": [
+          15,
+          16,
+          17,
+          18
+        ],
+        "before": {
+          "pointer": "0x1400000",
+          "effect_pointer": "0x1404a20",
+          "effect_count": 0,
+          "modifier_pointer": "0x0",
+          "modifier_count": 0,
+          "dex_modifier": null,
+          "mp": 100,
+          "soul_xp": 100,
+          "soul_level": 1,
+          "base_float_bits": [
+            1105199104,
+            1106771968,
+            1108082688,
+            1108869120
+          ],
+          "derived": {
+            "0x45f8": 15,
+            "0x45fc": 16,
+            "0x4600": 17,
+            "0x4604": 18,
+            "0x48d4": 0,
+            "0x48d8": 1
+          },
+          "dex": 16,
+          "intelligence": 17,
+          "maximum_mp": 51
+        },
+        "after": {
+          "pointer": "0x1400000",
+          "effect_pointer": "0x1404a20",
+          "effect_count": 0,
+          "modifier_pointer": "0x0",
+          "modifier_count": 0,
+          "dex_modifier": null,
+          "mp": 100,
+          "soul_xp": 170,
+          "soul_level": 2,
+          "base_float_bits": [
+            1105723392,
+            1106771968,
+            1109131264,
+            1110179840
+          ],
+          "derived": {
+            "0x45f8": 15,
+            "0x45fc": 16,
+            "0x4600": 18,
+            "0x4604": 19,
+            "0x48d4": 0,
+            "0x48d8": 1
+          },
+          "dex": 16,
+          "intelligence": 18,
+          "maximum_mp": 54
+        },
+        "points_before": [
+          28.0,
+          31.0,
+          35.0,
+          38.0
+        ],
+        "points_after": [
+          29.0,
+          31.0,
+          39.0,
+          43.0
+        ],
+        "model_equal": true,
+        "initial_normalization_equal": true,
+        "full_parity": true,
+        "duplicate_no_growth": true
+      },
+      {
+        "starting_levels": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "before": {
+          "pointer": "0x1400000",
+          "effect_pointer": "0x1404a20",
+          "effect_count": 0,
+          "modifier_pointer": "0x0",
+          "modifier_count": 0,
+          "dex_modifier": null,
+          "mp": 100,
+          "soul_xp": 100,
+          "soul_level": 1,
+          "base_float_bits": [
+            1065353216,
+            1073741824,
+            1082130432,
+            1084227584
+          ],
+          "derived": {
+            "0x45f8": 1,
+            "0x45fc": 2,
+            "0x4600": 3,
+            "0x4604": 4,
+            "0x48d4": 0,
+            "0x48d8": 1
+          },
+          "dex": 2,
+          "intelligence": 3,
+          "maximum_mp": 9
+        },
+        "after": {
+          "pointer": "0x1400000",
+          "effect_pointer": "0x1404a20",
+          "effect_count": 0,
+          "modifier_pointer": "0x0",
+          "modifier_count": 0,
+          "dex_modifier": null,
+          "mp": 100,
+          "soul_xp": 170,
+          "soul_level": 2,
+          "base_float_bits": [
+            1086324736,
+            1086324736,
+            1090519040,
+            1092616192
+          ],
+          "derived": {
+            "0x45f8": 5,
+            "0x45fc": 5,
+            "0x4600": 7,
+            "0x4604": 7,
+            "0x48d4": 0,
+            "0x48d8": 1
+          },
+          "dex": 5,
+          "intelligence": 7,
+          "maximum_mp": 21
+        },
+        "points_before": [
+          1.0,
+          2.0,
+          4.0,
+          5.0
+        ],
+        "points_after": [
+          6.0,
+          6.0,
+          8.0,
+          10.0
+        ],
+        "model_equal": true,
+        "initial_normalization_equal": true,
+        "full_parity": true,
+        "duplicate_no_growth": true
+      },
+      {
+        "starting_levels": [
+          99,
+          99,
+          99,
+          99
+        ],
+        "before": {
+          "pointer": "0x1400000",
+          "effect_pointer": "0x1404a20",
+          "effect_count": 0,
+          "modifier_pointer": "0x0",
+          "modifier_count": 0,
+          "dex_modifier": null,
+          "mp": 100,
+          "soul_xp": 100,
+          "soul_level": 1,
+          "base_float_bits": [
+            1145356288,
+            1145356288,
+            1145749504,
+            1145749504
+          ],
+          "derived": {
+            "0x45f8": 87,
+            "0x45fc": 87,
+            "0x4600": 88,
+            "0x4604": 88,
+            "0x48d4": 0,
+            "0x48d8": 1
+          },
+          "dex": 87,
+          "intelligence": 88,
+          "maximum_mp": 264
+        },
+        "after": {
+          "pointer": "0x1400000",
+          "effect_pointer": "0x1404a20",
+          "effect_count": 0,
+          "modifier_pointer": "0x0",
+          "modifier_count": 0,
+          "dex_modifier": null,
+          "mp": 100,
+          "soul_xp": 170,
+          "soul_level": 2,
+          "base_float_bits": [
+            1145356288,
+            1145356288,
+            1145749504,
+            1145831424
+          ],
+          "derived": {
+            "0x45f8": 87,
+            "0x45fc": 87,
+            "0x4600": 88,
+            "0x4604": 88,
+            "0x48d4": 0,
+            "0x48d8": 1
+          },
+          "dex": 87,
+          "intelligence": 88,
+          "maximum_mp": 264
+        },
+        "points_before": [
+          787.0,
+          787.0,
+          811.0,
+          811.0
+        ],
+        "points_after": [
+          787.0,
+          787.0,
+          811.0,
+          816.0
+        ],
+        "model_equal": true,
+        "initial_normalization_equal": true,
+        "full_parity": true,
+        "duplicate_no_growth": true
+      },
+      {
+        "starting_levels": [
+          90,
+          90,
+          90,
+          80
+        ],
+        "before": {
+          "pointer": "0x1400000",
+          "effect_pointer": "0x1404a20",
+          "effect_count": 0,
+          "modifier_pointer": "0x0",
+          "modifier_count": 0,
+          "dex_modifier": null,
+          "mp": 100,
+          "soul_xp": 100,
+          "soul_level": 1,
+          "base_float_bits": [
+            1146601472,
+            1146601472,
+            1146601472,
+            1142980608
+          ],
+          "derived": {
+            "0x45f8": 90,
+            "0x45fc": 90,
+            "0x4600": 90,
+            "0x4604": 80,
+            "0x48d4": 0,
+            "0x48d8": 1
+          },
+          "dex": 90,
+          "intelligence": 90,
+          "maximum_mp": 270
+        },
+        "after": {
+          "pointer": "0x1400000",
+          "effect_pointer": "0x1404a20",
+          "effect_count": 0,
+          "modifier_pointer": "0x0",
+          "modifier_count": 0,
+          "dex_modifier": null,
+          "mp": 100,
+          "soul_xp": 170,
+          "soul_level": 2,
+          "base_float_bits": [
+            1146601472,
+            1146601472,
+            1146601472,
+            1143062528
+          ],
+          "derived": {
+            "0x45f8": 90,
+            "0x45fc": 90,
+            "0x4600": 90,
+            "0x4604": 80,
+            "0x48d4": 0,
+            "0x48d8": 1
+          },
+          "dex": 90,
+          "intelligence": 90,
+          "maximum_mp": 270
+        },
+        "points_before": [
+          863.0,
+          863.0,
+          863.0,
+          642.0
+        ],
+        "points_after": [
+          863.0,
+          863.0,
+          863.0,
+          647.0
+        ],
+        "model_equal": true,
+        "initial_normalization_equal": true,
+        "full_parity": true,
+        "duplicate_no_growth": true
+      },
+      {
+        "starting_levels": [
+          99,
+          99,
+          99,
+          52
+        ],
+        "before": {
+          "pointer": "0x1400000",
+          "effect_pointer": "0x1404a20",
+          "effect_count": 0,
+          "modifier_pointer": "0x0",
+          "modifier_count": 0,
+          "dex_modifier": null,
+          "mp": 100,
+          "soul_xp": 100,
+          "soul_level": 1,
+          "base_float_bits": [
+            1150337024,
+            1150337024,
+            1150337024,
+            1132331008
+          ],
+          "derived": {
+            "0x45f8": 99,
+            "0x45fc": 99,
+            "0x4600": 99,
+            "0x4604": 52,
+            "0x48d4": 0,
+            "0x48d8": 1
+          },
+          "dex": 99,
+          "intelligence": 99,
+          "maximum_mp": 297
+        },
+        "after": {
+          "pointer": "0x1400000",
+          "effect_pointer": "0x1404a20",
+          "effect_count": 0,
+          "modifier_pointer": "0x0",
+          "modifier_count": 0,
+          "dex_modifier": null,
+          "mp": 100,
+          "soul_xp": 170,
+          "soul_level": 2,
+          "base_float_bits": [
+            1150345216,
+            1150337024,
+            1150369792,
+            1132560384
+          ],
+          "derived": {
+            "0x45f8": 99,
+            "0x45fc": 99,
+            "0x4600": 99,
+            "0x4604": 52,
+            "0x48d4": 0,
+            "0x48d8": 1
+          },
+          "dex": 99,
+          "intelligence": 99,
+          "maximum_mp": 297
+        },
+        "points_before": [
+          1158.0,
+          1158.0,
+          1158.0,
+          254.0
+        ],
+        "points_after": [
+          1159.0,
+          1158.0,
+          1162.0,
+          259.0
+        ],
+        "model_equal": true,
+        "initial_normalization_equal": true,
+        "full_parity": true,
+        "duplicate_no_growth": true
+      }
+    ],
+    "caps": [
+      {
+        "class": 0,
+        "cap": 50,
+        "xp": 63118
+      },
+      {
+        "class": 6,
+        "cap": 100,
+        "xp": 1022268
+      }
+    ],
+    "absolute_jump_to5_points": [
+      29.0,
+      31.0,
+      39.0,
+      43.0
+    ],
+    "sequential_2_to5_points": [
+      32.0,
+      31.0,
+      51.0,
+      58.0
+    ],
+    "growth_runs_once_per_level_increasing_event": true
+  },
+  "source_sha256": {
+    "inspection/extracted/Program_Executable_Files/Main.exe": "ec18c52895e2726bd4619ed3ced517f9d8813d6615d6007fe2b51100902c3f6a",
+    "inspection/items.bin": "86a5a2d47cc594d1f0cbbc6c160da46adae5d05171ad07ef4e431dd2f659cdb6",
+    "inspection/stats.bin": "a1311f0058e165c3c9f414cbb67cbb15c7eb0c37797ee54d2389c2c2d868a288",
+    "inspection/creatures.bin": "5c28969c001c6f6015a9bb67529b086c21d6239fbbc40e96db3d24ea44bc035f",
+    "tools/native_codec.py": "3245e66121bd9b54dded42acb68ee189ff9ef95db4fb498e6008dc17101c5447",
+    "tools/world_protocol.py": "6eacd90b8450a1336cf44b1a572d82f733d2b3101ed28de4f15714d62d844ea9",
+    "tools/test_native_protocol.py": "19e08eb52ea38e77cd76dda1902436c1fba07b3c314f46f466b89e08c49e70ee",
+    "tools/data/knowledge-evidence.json": "63c2f88058892d3572388a72a73324ed228c1f13cefb78b12dfd7e8fae1fcdd8",
+    "runtime/Arcane.res": "43a00de1d7f072c5df8fa28e4f0f2ebf7e021987bb4b0a94a0c7f94e987399a6"
+  },
+  "boundaries": [
+    "Original C++ bump allocator, CRT time/localtime, timeGetTime and bounded lstrlenA.",
+    "Original numerical effect, stat recomputation, item initialization, registry and event handlers execute.",
+    "NativeCodec CString archive storage, actor art and weapon-selection47c590 boundary remain; supported inventory contains no weapon. Original483320 sum and483950 reputation selector execute.",
+    "468f70 art refresh and460e00 visual flush;4814e0..481581 level-up text/sound; four stat-growth UI suffixes only.",
+    "K probe adds UI cooldown48d950/animation475150 and in-memory archive/socket boundaries.",
+    "Factory, full reader and world attach are called in native order, not an entire event2 map dispatcher.",
+    "No production DB/service/TCP implementation or GUI display acceptance is claimed."
+  ]
+}

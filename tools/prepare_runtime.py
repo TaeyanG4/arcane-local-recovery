@@ -1,0 +1,127 @@
+"""Build an isolated, reversible Arcane client for local restoration work."""
+from _bootstrap import ROOT
+from pathlib import Path
+import hashlib
+import json
+import re
+import shutil
+import argparse
+from datetime import datetime
+from arcane.display_settings import apply_settings
+from arcane.client_input_patch import apply_input_patch, verify_input_patch
+from arcane.client_dialog_patch import apply_dialog_patch, verify_dialog_patch, verify_native_off
+from arcane.client_arrival_patch import apply_arrival_patch, verify_arrival_patch, verify_arrival_off
+from arcane.client_shop_patch import apply_shop_patch, verify_shop_patch, verify_shop_off
+
+SOURCE = ROOT / 'inspection/extracted/Program_Executable_Files'
+RUNTIME = ROOT / 'runtime'
+ASSET_DIRS = ('client', 'field', 'font', 'Music', 'sound', 'sprite', 'tile')
+
+
+def build_client(original, native_dialogue=True, arrival=True, shop=True):
+    if hashlib.sha256(original).hexdigest() != 'ec18c52895e2726bd4619ed3ced517f9d8813d6615d6007fe2b51100902c3f6a':
+        raise RuntimeError('Original Main.exe does not match the audited build')
+    data = bytearray(original)
+    patches = []
+
+    def patch(offset, old, new, reason):
+        if data[offset:offset + len(old)] != old:
+            raise RuntimeError(f'Unexpected original bytes at {offset:#x}')
+        if len(old) != len(new):
+            raise ValueError('Patches must preserve executable length')
+        data[offset:offset+len(old)] = new
+        patches.append({'offset':hex(offset),'old':old.hex(),'new':new.hex(),'reason':reason})
+
+    # In this PE, .text file offsets equal RVA. InitInstance checks installation
+    # registry metadata unless mode==test. Keep online mode and its address/port,
+    # but take the existing post-check branch so no installation registry is needed.
+    patch(0xb25ed,b'\x74\x2f',b'\xeb\x2f','Skip obsolete installation-registry check; preserve online mode')
+    for match in list(re.finditer(rb'(?<![0-9.])(?:\d{1,3}\.){3}\d{1,3}(?![0-9.])', original)):
+        ip=match.group()
+        if all(int(x)<=255 for x in ip.split(b'.')) and len(ip)>=9:
+            patch(match.start(),ip,b'127.0.0.1'.ljust(len(ip),b'\0'),'Redirect embedded historical IPv4 address to loopback')
+
+    apply_input_patch(data,patch)
+    verify_input_patch(data)
+    if native_dialogue:
+        apply_dialog_patch(data,patch)
+        verify_dialog_patch(data)
+        if arrival:
+            arrival_details=apply_arrival_patch(data,patch)
+            verify_arrival_patch(data,require_fingerprint=True)
+            if shop:
+                shop_details=apply_shop_patch(data,patch)
+                verify_shop_patch(data)
+            else:
+                verify_shop_off(data)
+        else:
+            verify_arrival_off(data)
+    else:
+        verify_native_off(data)
+
+    return bytes(data), dict(original_sha256=hashlib.sha256(original).hexdigest(), patched_sha256=hashlib.sha256(data).hexdigest(), native_dialogue=native_dialogue, arrival=arrival, shop=shop, arrival_details=arrival_details if arrival else None, shop_details=shop_details if shop else None, patches=patches)
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--source', type=Path, default=SOURCE,
+                        help='Original installed/extracted Arcane folder containing Main.exe')
+    parser.add_argument('--wrapper', type=Path,
+                        default=ROOT/'tools/cnc-ddraw-7.1.0.0/ddraw.dll')
+    parser.add_argument('--check', action='store_true', help='Validate and build in memory only')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--shop-off', action='store_true')
+    mode.add_argument('--arrival-off', action='store_true')
+    mode.add_argument('--native-off', action='store_true')
+    args = parser.parse_args(argv)
+    source = args.source.resolve()
+    required = ['Main.exe', 'Arcane.cfg', 'Arcane.res', *ASSET_DIRS]
+    missing = [name for name in required if not (source/name).exists()]
+    if missing:
+        parser.error('Original client is incomplete: ' + ', '.join(missing))
+    if not args.wrapper.is_file():
+        parser.error('cnc-ddraw 7.1.0.0 ddraw.dll is missing; see docs/user/installation.md')
+    native = not args.native_off
+    arrival = native and not args.arrival_off
+    shop = arrival and not args.shop_off
+    data, manifest = build_client((source/'Main.exe').read_bytes(), native, arrival, shop)
+    manifest.update(wrapper_sha256=hashlib.sha256(args.wrapper.read_bytes()).hexdigest(),
+                    wrapper_source='https://github.com/FunkyFr3sh/cnc-ddraw/releases/tag/v7.1.0.0')
+    if args.check:
+        print(json.dumps(manifest, indent=2))
+        print('Check OK. No files changed and no game started.')
+        return 0
+    # Keep an unmodified original for the native regression suite.
+    if source != SOURCE.resolve():
+        SOURCE.mkdir(parents=True, exist_ok=True)
+        existing = SOURCE/'Main.exe'
+        if existing.exists() and existing.read_bytes() != (source/'Main.exe').read_bytes():
+            raise RuntimeError('A different original Main.exe is already preserved')
+        for name in required:
+            src, dst = source/name, SOURCE/name
+            if src.is_dir():
+                shutil.copytree(src, dst, dirs_exist_ok=True)
+            else:
+                shutil.copy2(src, dst)
+    RUNTIME.mkdir(exist_ok=True)
+    for name in ASSET_DIRS:
+        shutil.copytree(source/name, RUNTIME/name, dirs_exist_ok=True)
+    for name in ('Arcane.res', 'PInfo.dat', 'pInfo.bak'):
+        if (source/name).is_file():
+            shutil.copy2(source/name, RUNTIME/name)
+    previous = RUNTIME/'ArcaneLocal.exe'
+    if previous.exists() and previous.read_bytes() != data:
+        shutil.copy2(previous, RUNTIME/f'ArcaneLocal.exe.before-prepare-{datetime.now():%Y%m%d-%H%M%S}')
+    previous.write_bytes(data)
+    shutil.copy2(args.wrapper, RUNTIME/'ddraw.dll')
+    apply_settings(runtime=RUNTIME)
+    cfg = (source/'Arcane.cfg').read_bytes()
+    cfg = re.sub(rb'(?m)^account[^\r\n]*', b'account local', cfg)
+    (RUNTIME/'Arcane.cfg').write_bytes(cfg)
+    (ROOT/'logs').mkdir(exist_ok=True)
+    (ROOT/'logs/client-patches.json').write_text(json.dumps(manifest, indent=2), encoding='utf-8')
+    print('Prepared runtime/ArcaneLocal.exe. Start with Start_Arcane.cmd.')
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

@@ -1,0 +1,2791 @@
+{
+  "version": "1.0.0",
+  "frozen_sha256": {
+    "dagger-attack-mode0-result.json": "3a547792efa0fc160d02df94d79e0a58ff728704fa4fe698e62821bfe3932447",
+    "dagger-attack-mode1-result.json": "caaf3ec390d3e7b2ceffc65067c2e09d298bb44e1d5aaa81fa84ba4bca92d58c",
+    "dagger-bag-full.bin": "5e16b953c4c65d469917c5c33d2c60fafcd388f2e4f0aef2fc627c821d2afc4f",
+    "dagger-buckler-equipped-full.bin": "c3c78f1d77703e24a1a8653456ab6974c477bcc5612b298372f8a2f02ba44a50",
+    "dagger-equipment-result.json": "0b0fd23c4f1739ca8173b0356040b83cd5d482c6ea70b6842b3cb321004f3a50",
+    "dagger-equipped-full.bin": "6526036ea45e97153e108f1eff2f3099bd94ca9c1a81d203afec13b145826d3d",
+    "dagger-skill-result.json": "967c6bfacc155884a91cec65cc78268c5c28d2374b9f7f4e2e6c895a03633974",
+    "probe_dagger_attack.py": "671e8f411a4d0b26407bf407d29f9a975ee2c1f36baaaa950d0480d922af9d60",
+    "probe_dagger_equipment.py": "33483fc9770e9c9f2817079c3f819e828c102492d4d16cb3765e83858b9cfbbc",
+    "probe_dagger_skill.py": "0d2f2b1036bd5f27daa9b42cf6b3d644243d7369d2a63907730e605467fd80e8"
+  },
+  "replay_exact": {
+    "dagger-attack-mode0-result.json": true,
+    "dagger-attack-mode1-result.json": true,
+    "dagger-bag-full.bin": true,
+    "dagger-buckler-equipped-full.bin": true,
+    "dagger-equipment-result.json": true,
+    "dagger-equipped-full.bin": true,
+    "dagger-skill-result.json": true
+  },
+  "schema_version": 6,
+  "current_fixture": {
+    "hp": 72,
+    "mp": 51,
+    "max_mp": 51,
+    "base_points": [
+      28,
+      31,
+      35,
+      38
+    ],
+    "knowledge_xp": [
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100
+    ]
+  },
+  "current_attack": {
+    "version": "1.0.0",
+    "attack_mode": 0,
+    "source_exe_sha256": "ec18c52895e2726bd4619ed3ced517f9d8813d6615d6007fe2b51100902c3f6a",
+    "player_full_reader_writer_exact": true,
+    "player": {
+      "actor": "0x1400000",
+      "battle_mode": 0,
+      "dagger": "0x1405000",
+      "dagger_definition": 50,
+      "weapon_selector": "0x1405000",
+      "animation_weapon_index": 1,
+      "resource_pp": 100,
+      "resource_mp": 51
+    },
+    "target_lookup": "0x1405150",
+    "raster_rect_blocked": {
+      "player": 0,
+      "target": 0
+    },
+    "target": {
+      "actor": "0x1405150",
+      "wire_id": 50000001,
+      "creature": 205,
+      "npc_flag": 1,
+      "hp": 40
+    },
+    "attack_return": 1,
+    "outbound_after_attack": [
+      "310200007010700e0019014f01055981f0fa02190019"
+    ],
+    "outbound": [
+      "310200007010700e0019014f01055981f0fa02190019"
+    ],
+    "parsed_actions": [
+      {
+        "x": 4208,
+        "y": 3696,
+        "motion_mode": 0,
+        "kind": 1,
+        "args": [
+          [
+            5,
+            50000001
+          ]
+        ],
+        "path": []
+      }
+    ],
+    "after": {
+      "resource_pp": 100,
+      "resource_mp": 51,
+      "target_hp": 40,
+      "position": [
+        4208,
+        3696,
+        0
+      ],
+      "path_index": 0,
+      "path_count": 0,
+      "queued_actions": 3,
+      "target_id": 50000001
+    },
+    "instructions": 48180,
+    "faults": [],
+    "edges": [
+      {
+        "pc": "0x47c590",
+        "return_pc": "0x0"
+      },
+      {
+        "pc": "0x46a9d0",
+        "return_pc": "0x46d509"
+      },
+      {
+        "pc": "0x46a9d0",
+        "return_pc": "0x46dffd"
+      },
+      {
+        "pc": "0x46a9d0",
+        "return_pc": "0x46d509"
+      },
+      {
+        "pc": "0x46a9d0",
+        "return_pc": "0x46dffd"
+      },
+      {
+        "pc": "0x46a9d0",
+        "return_pc": "0x46d509"
+      },
+      {
+        "pc": "0x46a9d0",
+        "return_pc": "0x46dffd"
+      },
+      {
+        "pc": "0x46a9d0",
+        "return_pc": "0x46d509"
+      },
+      {
+        "pc": "0x46a9d0",
+        "return_pc": "0x46dffd"
+      },
+      {
+        "pc": "0x46a9d0",
+        "return_pc": "0x46d509"
+      },
+      {
+        "pc": "0x46a9d0",
+        "return_pc": "0x46dffd"
+      },
+      {
+        "pc": "0x46a9d0",
+        "return_pc": "0x46d509"
+      },
+      {
+        "pc": "0x46a9d0",
+        "return_pc": "0x46dffd"
+      },
+      {
+        "pc": "0x46a9d0",
+        "return_pc": "0x48259a"
+      },
+      {
+        "pc": "0x46a9d0",
+        "return_pc": "0x48259a"
+      },
+      {
+        "pc": "0x46a9d0",
+        "return_pc": "0x48259a"
+      },
+      {
+        "pc": "0x46a9d0",
+        "return_pc": "0x48259a"
+      },
+      {
+        "pc": "0x46a9d0",
+        "return_pc": "0x48259a"
+      },
+      {
+        "pc": "0x47c590",
+        "return_pc": "0x47fdad"
+      },
+      {
+        "pc": "0x46a9d0",
+        "return_pc": "0x482387"
+      },
+      {
+        "pc": "0x46a9d0",
+        "return_pc": "0x482387"
+      },
+      {
+        "pc": "0x46a9d0",
+        "return_pc": "0x482387"
+      },
+      {
+        "pc": "0x46a9d0",
+        "return_pc": "0x482387"
+      },
+      {
+        "pc": "0x46a9d0",
+        "return_pc": "0x482387"
+      },
+      {
+        "pc": "0x46a9d0",
+        "return_pc": "0x46dbee"
+      },
+      {
+        "pc": "0x46a9d0",
+        "return_pc": "0x46dbee"
+      },
+      {
+        "pc": "0x46a9d0",
+        "return_pc": "0x46dbee"
+      },
+      {
+        "pc": "0x46a9d0",
+        "return_pc": "0x46dbee"
+      },
+      {
+        "pc": "0x46a9d0",
+        "return_pc": "0x46dbee"
+      },
+      {
+        "pc": "0x46a9d0",
+        "return_pc": "0x46dbee"
+      },
+      {
+        "pc": "0x46a9d0",
+        "return_pc": "0x48259a"
+      },
+      {
+        "pc": "0x46a9d0",
+        "return_pc": "0x48259a"
+      },
+      {
+        "pc": "0x46a9d0",
+        "return_pc": "0x48259a"
+      },
+      {
+        "pc": "0x46a9d0",
+        "return_pc": "0x48259a"
+      },
+      {
+        "pc": "0x46a9d0",
+        "return_pc": "0x48259a"
+      },
+      {
+        "pc": "0x47c590",
+        "return_pc": "0x47c665"
+      },
+      {
+        "pc": "0x46a9d0",
+        "return_pc": "0x47c60d"
+      },
+      {
+        "pc": "0x46a9d0",
+        "return_pc": "0x47fdad"
+      },
+      {
+        "pc": "0x46a9d0",
+        "return_pc": "0x4754d6"
+      },
+      {
+        "pc": "0x47c590",
+        "return_pc": "0x3000000"
+      },
+      {
+        "pc": "0x46a9d0",
+        "return_pc": "0x47c60d"
+      },
+      {
+        "pc": "0x46a9d0",
+        "return_pc": "0x46d509"
+      },
+      {
+        "pc": "0x47c590",
+        "return_pc": "0x0"
+      },
+      {
+        "pc": "0x464f80",
+        "return_pc": "0x3000000"
+      },
+      {
+        "pc": "0x47a3e0",
+        "return_pc": "0x3000000"
+      },
+      {
+        "pc": "0x47bcf0",
+        "return_pc": "0x47a48c"
+      },
+      {
+        "pc": "0x47bee0",
+        "return_pc": "0x47a494"
+      },
+      {
+        "pc": "0x47a565",
+        "return_pc": "0x0"
+      },
+      {
+        "pc": "0x47c590",
+        "return_pc": "0x47a56c"
+      },
+      {
+        "pc": "0x46a9d0",
+        "return_pc": "0x47c60d"
+      },
+      {
+        "pc": "0x46a9d0",
+        "return_pc": "0x47a57b"
+      },
+      {
+        "pc": "0x47a592",
+        "return_pc": "0x0"
+      },
+      {
+        "pc": "0x47ae30",
+        "return_pc": "0x47a79b"
+      },
+      {
+        "pc": "0x464f80",
+        "return_pc": "0x47ae46"
+      },
+      {
+        "pc": "0x47bcf0",
+        "return_pc": "0x47ae5e"
+      },
+      {
+        "pc": "0x47bee0",
+        "return_pc": "0x47ae66"
+      },
+      {
+        "pc": "0x47ebc0",
+        "return_pc": "0x47aeb5"
+      },
+      {
+        "pc": "0x47c590",
+        "return_pc": "0x47c665"
+      },
+      {
+        "pc": "0x46a9d0",
+        "return_pc": "0x47c60d"
+      },
+      {
+        "pc": "0x46a9d0",
+        "return_pc": "0x47ec81"
+      },
+      {
+        "pc": "0x47bc70",
+        "return_pc": "0x47aeeb"
+      },
+      {
+        "pc": "0x483f50",
+        "return_pc": "0x47af18"
+      },
+      {
+        "pc": "0x47bcf0",
+        "return_pc": "0x47b02f"
+      },
+      {
+        "pc": "0x47b100",
+        "return_pc": "0x47b0ca"
+      },
+      {
+        "pc": "0x47bcf0",
+        "return_pc": "0x47b110"
+      },
+      {
+        "pc": "0x484064",
+        "return_pc": "0x1400004"
+      },
+      {
+        "pc": "0x47a7a3",
+        "return_pc": "0x0"
+      },
+      {
+        "pc": "0x47a7a7",
+        "return_pc": "0x0"
+      },
+      {
+        "pc": "0x47a3c0",
+        "return_pc": "0x47a7ac"
+      },
+      {
+        "pc": "0x445930",
+        "return_pc": "0x47a3dd"
+      },
+      {
+        "pc": "0x451a90",
+        "return_pc": "0x445a02"
+      },
+      {
+        "pc": "0x432900",
+        "return_pc": "0x445a2c"
+      }
+    ]
+  },
+  "races": [
+    {
+      "race": 0,
+      "cap": 50,
+      "before": {
+        "sword_xp": 59268,
+        "sword_level": 49,
+        "points": [
+          28.0,
+          31.0,
+          35.0,
+          38.0
+        ],
+        "base_levels": [
+          15,
+          16,
+          17,
+          18
+        ],
+        "level_sum": 66,
+        "strength_getter": 15,
+        "stamina_getter": 18,
+        "intelligence_getter": 17,
+        "maximum_mp_native": 51,
+        "maximum_hp_local": 72
+      },
+      "xp_inputs": [
+        63118,
+        63119,
+        67217,
+        67218
+      ],
+      "states": [
+        {
+          "sword_xp": 63118,
+          "sword_level": 50,
+          "points": [
+            34.0,
+            31.0,
+            35.0,
+            42.0
+          ],
+          "base_levels": [
+            16,
+            16,
+            17,
+            19
+          ],
+          "level_sum": 68,
+          "strength_getter": 16,
+          "stamina_getter": 19,
+          "intelligence_getter": 17,
+          "maximum_mp_native": 51,
+          "maximum_hp_local": 76
+        },
+        {
+          "sword_xp": 63119,
+          "sword_level": 50,
+          "points": [
+            34.0,
+            31.0,
+            35.0,
+            42.0
+          ],
+          "base_levels": [
+            16,
+            16,
+            17,
+            19
+          ],
+          "level_sum": 68,
+          "strength_getter": 16,
+          "stamina_getter": 19,
+          "intelligence_getter": 17,
+          "maximum_mp_native": 51,
+          "maximum_hp_local": 76
+        },
+        {
+          "sword_xp": 67217,
+          "sword_level": 50,
+          "points": [
+            34.0,
+            31.0,
+            35.0,
+            42.0
+          ],
+          "base_levels": [
+            16,
+            16,
+            17,
+            19
+          ],
+          "level_sum": 68,
+          "strength_getter": 16,
+          "stamina_getter": 19,
+          "intelligence_getter": 17,
+          "maximum_mp_native": 51,
+          "maximum_hp_local": 76
+        },
+        {
+          "sword_xp": 63118,
+          "sword_level": 50,
+          "points": [
+            34.0,
+            31.0,
+            35.0,
+            42.0
+          ],
+          "base_levels": [
+            16,
+            16,
+            17,
+            19
+          ],
+          "level_sum": 68,
+          "strength_getter": 16,
+          "stamina_getter": 19,
+          "intelligence_getter": 17,
+          "maximum_mp_native": 51,
+          "maximum_hp_local": 76
+        }
+      ],
+      "requirements": [
+        [
+          0,
+          9,
+          0,
+          0
+        ],
+        [
+          0,
+          9,
+          1,
+          0
+        ],
+        [
+          0,
+          10,
+          0,
+          0
+        ],
+        [
+          0,
+          10,
+          1,
+          1
+        ],
+        [
+          1,
+          9,
+          0,
+          0
+        ],
+        [
+          1,
+          9,
+          1,
+          0
+        ],
+        [
+          1,
+          10,
+          0,
+          0
+        ],
+        [
+          1,
+          10,
+          1,
+          1
+        ]
+      ],
+      "roundtrip_exact": true,
+      "instructions": 18321,
+      "faults": []
+    },
+    {
+      "race": 1,
+      "cap": 50,
+      "before": {
+        "sword_xp": 59268,
+        "sword_level": 49,
+        "points": [
+          28.0,
+          31.0,
+          35.0,
+          38.0
+        ],
+        "base_levels": [
+          15,
+          16,
+          17,
+          18
+        ],
+        "level_sum": 66,
+        "strength_getter": 15,
+        "stamina_getter": 18,
+        "intelligence_getter": 17,
+        "maximum_mp_native": 51,
+        "maximum_hp_local": 72
+      },
+      "xp_inputs": [
+        63118,
+        63119,
+        67217,
+        67218
+      ],
+      "states": [
+        {
+          "sword_xp": 63118,
+          "sword_level": 50,
+          "points": [
+            34.0,
+            31.0,
+            35.0,
+            42.0
+          ],
+          "base_levels": [
+            16,
+            16,
+            17,
+            19
+          ],
+          "level_sum": 68,
+          "strength_getter": 16,
+          "stamina_getter": 19,
+          "intelligence_getter": 17,
+          "maximum_mp_native": 51,
+          "maximum_hp_local": 76
+        },
+        {
+          "sword_xp": 63119,
+          "sword_level": 50,
+          "points": [
+            34.0,
+            31.0,
+            35.0,
+            42.0
+          ],
+          "base_levels": [
+            16,
+            16,
+            17,
+            19
+          ],
+          "level_sum": 68,
+          "strength_getter": 16,
+          "stamina_getter": 19,
+          "intelligence_getter": 17,
+          "maximum_mp_native": 51,
+          "maximum_hp_local": 76
+        },
+        {
+          "sword_xp": 67217,
+          "sword_level": 50,
+          "points": [
+            34.0,
+            31.0,
+            35.0,
+            42.0
+          ],
+          "base_levels": [
+            16,
+            16,
+            17,
+            19
+          ],
+          "level_sum": 68,
+          "strength_getter": 16,
+          "stamina_getter": 19,
+          "intelligence_getter": 17,
+          "maximum_mp_native": 51,
+          "maximum_hp_local": 76
+        },
+        {
+          "sword_xp": 63118,
+          "sword_level": 50,
+          "points": [
+            34.0,
+            31.0,
+            35.0,
+            42.0
+          ],
+          "base_levels": [
+            16,
+            16,
+            17,
+            19
+          ],
+          "level_sum": 68,
+          "strength_getter": 16,
+          "stamina_getter": 19,
+          "intelligence_getter": 17,
+          "maximum_mp_native": 51,
+          "maximum_hp_local": 76
+        }
+      ],
+      "requirements": [
+        [
+          0,
+          9,
+          0,
+          0
+        ],
+        [
+          0,
+          9,
+          1,
+          0
+        ],
+        [
+          0,
+          10,
+          0,
+          0
+        ],
+        [
+          0,
+          10,
+          1,
+          1
+        ],
+        [
+          1,
+          9,
+          0,
+          0
+        ],
+        [
+          1,
+          9,
+          1,
+          0
+        ],
+        [
+          1,
+          10,
+          0,
+          0
+        ],
+        [
+          1,
+          10,
+          1,
+          1
+        ]
+      ],
+      "roundtrip_exact": true,
+      "instructions": 18409,
+      "faults": []
+    },
+    {
+      "race": 2,
+      "cap": 50,
+      "before": {
+        "sword_xp": 59268,
+        "sword_level": 49,
+        "points": [
+          28.0,
+          31.0,
+          35.0,
+          38.0
+        ],
+        "base_levels": [
+          15,
+          16,
+          17,
+          18
+        ],
+        "level_sum": 66,
+        "strength_getter": 15,
+        "stamina_getter": 18,
+        "intelligence_getter": 17,
+        "maximum_mp_native": 51,
+        "maximum_hp_local": 72
+      },
+      "xp_inputs": [
+        63118,
+        63119,
+        67217,
+        67218
+      ],
+      "states": [
+        {
+          "sword_xp": 63118,
+          "sword_level": 50,
+          "points": [
+            34.0,
+            31.0,
+            35.0,
+            42.0
+          ],
+          "base_levels": [
+            16,
+            16,
+            17,
+            19
+          ],
+          "level_sum": 68,
+          "strength_getter": 16,
+          "stamina_getter": 19,
+          "intelligence_getter": 17,
+          "maximum_mp_native": 51,
+          "maximum_hp_local": 76
+        },
+        {
+          "sword_xp": 63119,
+          "sword_level": 50,
+          "points": [
+            34.0,
+            31.0,
+            35.0,
+            42.0
+          ],
+          "base_levels": [
+            16,
+            16,
+            17,
+            19
+          ],
+          "level_sum": 68,
+          "strength_getter": 16,
+          "stamina_getter": 19,
+          "intelligence_getter": 17,
+          "maximum_mp_native": 51,
+          "maximum_hp_local": 76
+        },
+        {
+          "sword_xp": 67217,
+          "sword_level": 50,
+          "points": [
+            34.0,
+            31.0,
+            35.0,
+            42.0
+          ],
+          "base_levels": [
+            16,
+            16,
+            17,
+            19
+          ],
+          "level_sum": 68,
+          "strength_getter": 16,
+          "stamina_getter": 19,
+          "intelligence_getter": 17,
+          "maximum_mp_native": 51,
+          "maximum_hp_local": 76
+        },
+        {
+          "sword_xp": 63118,
+          "sword_level": 50,
+          "points": [
+            34.0,
+            31.0,
+            35.0,
+            42.0
+          ],
+          "base_levels": [
+            16,
+            16,
+            17,
+            19
+          ],
+          "level_sum": 68,
+          "strength_getter": 16,
+          "stamina_getter": 19,
+          "intelligence_getter": 17,
+          "maximum_mp_native": 51,
+          "maximum_hp_local": 76
+        }
+      ],
+      "requirements": [
+        [
+          0,
+          9,
+          0,
+          0
+        ],
+        [
+          0,
+          9,
+          1,
+          0
+        ],
+        [
+          0,
+          10,
+          0,
+          0
+        ],
+        [
+          0,
+          10,
+          1,
+          1
+        ],
+        [
+          1,
+          9,
+          0,
+          0
+        ],
+        [
+          1,
+          9,
+          1,
+          0
+        ],
+        [
+          1,
+          10,
+          0,
+          0
+        ],
+        [
+          1,
+          10,
+          1,
+          1
+        ]
+      ],
+      "roundtrip_exact": true,
+      "instructions": 18409,
+      "faults": []
+    },
+    {
+      "race": 3,
+      "cap": 100,
+      "before": {
+        "sword_xp": 972268,
+        "sword_level": 99,
+        "points": [
+          28.0,
+          31.0,
+          35.0,
+          38.0
+        ],
+        "base_levels": [
+          15,
+          16,
+          17,
+          18
+        ],
+        "level_sum": 66,
+        "strength_getter": 15,
+        "stamina_getter": 18,
+        "intelligence_getter": 17,
+        "maximum_mp_native": 51,
+        "maximum_hp_local": 72
+      },
+      "xp_inputs": [
+        1022268,
+        1022269,
+        1022269
+      ],
+      "states": [
+        {
+          "sword_xp": 1022268,
+          "sword_level": 100,
+          "points": [
+            34.0,
+            31.0,
+            35.0,
+            42.0
+          ],
+          "base_levels": [
+            16,
+            16,
+            17,
+            19
+          ],
+          "level_sum": 68,
+          "strength_getter": 16,
+          "stamina_getter": 19,
+          "intelligence_getter": 17,
+          "maximum_mp_native": 51,
+          "maximum_hp_local": 76
+        },
+        {
+          "sword_xp": 1022268,
+          "sword_level": 100,
+          "points": [
+            34.0,
+            31.0,
+            35.0,
+            42.0
+          ],
+          "base_levels": [
+            16,
+            16,
+            17,
+            19
+          ],
+          "level_sum": 68,
+          "strength_getter": 16,
+          "stamina_getter": 19,
+          "intelligence_getter": 17,
+          "maximum_mp_native": 51,
+          "maximum_hp_local": 76
+        },
+        {
+          "sword_xp": 1022268,
+          "sword_level": 100,
+          "points": [
+            34.0,
+            31.0,
+            35.0,
+            42.0
+          ],
+          "base_levels": [
+            16,
+            16,
+            17,
+            19
+          ],
+          "level_sum": 68,
+          "strength_getter": 16,
+          "stamina_getter": 19,
+          "intelligence_getter": 17,
+          "maximum_mp_native": 51,
+          "maximum_hp_local": 76
+        }
+      ],
+      "requirements": [
+        [
+          0,
+          9,
+          0,
+          0
+        ],
+        [
+          0,
+          9,
+          1,
+          0
+        ],
+        [
+          0,
+          10,
+          0,
+          0
+        ],
+        [
+          0,
+          10,
+          1,
+          1
+        ],
+        [
+          1,
+          9,
+          0,
+          0
+        ],
+        [
+          1,
+          9,
+          1,
+          0
+        ],
+        [
+          1,
+          10,
+          0,
+          0
+        ],
+        [
+          1,
+          10,
+          1,
+          1
+        ]
+      ],
+      "roundtrip_exact": true,
+      "instructions": 19163,
+      "faults": []
+    },
+    {
+      "race": 4,
+      "cap": 50,
+      "before": {
+        "sword_xp": 59268,
+        "sword_level": 49,
+        "points": [
+          28.0,
+          31.0,
+          35.0,
+          38.0
+        ],
+        "base_levels": [
+          15,
+          16,
+          17,
+          18
+        ],
+        "level_sum": 66,
+        "strength_getter": 15,
+        "stamina_getter": 18,
+        "intelligence_getter": 17,
+        "maximum_mp_native": 68,
+        "maximum_hp_local": 72
+      },
+      "xp_inputs": [
+        63118,
+        63119,
+        67217,
+        67218
+      ],
+      "states": [
+        {
+          "sword_xp": 63118,
+          "sword_level": 50,
+          "points": [
+            34.0,
+            31.0,
+            35.0,
+            42.0
+          ],
+          "base_levels": [
+            16,
+            16,
+            17,
+            19
+          ],
+          "level_sum": 68,
+          "strength_getter": 16,
+          "stamina_getter": 19,
+          "intelligence_getter": 17,
+          "maximum_mp_native": 68,
+          "maximum_hp_local": 76
+        },
+        {
+          "sword_xp": 63119,
+          "sword_level": 50,
+          "points": [
+            34.0,
+            31.0,
+            35.0,
+            42.0
+          ],
+          "base_levels": [
+            16,
+            16,
+            17,
+            19
+          ],
+          "level_sum": 68,
+          "strength_getter": 16,
+          "stamina_getter": 19,
+          "intelligence_getter": 17,
+          "maximum_mp_native": 68,
+          "maximum_hp_local": 76
+        },
+        {
+          "sword_xp": 67217,
+          "sword_level": 50,
+          "points": [
+            34.0,
+            31.0,
+            35.0,
+            42.0
+          ],
+          "base_levels": [
+            16,
+            16,
+            17,
+            19
+          ],
+          "level_sum": 68,
+          "strength_getter": 16,
+          "stamina_getter": 19,
+          "intelligence_getter": 17,
+          "maximum_mp_native": 68,
+          "maximum_hp_local": 76
+        },
+        {
+          "sword_xp": 63118,
+          "sword_level": 50,
+          "points": [
+            34.0,
+            31.0,
+            35.0,
+            42.0
+          ],
+          "base_levels": [
+            16,
+            16,
+            17,
+            19
+          ],
+          "level_sum": 68,
+          "strength_getter": 16,
+          "stamina_getter": 19,
+          "intelligence_getter": 17,
+          "maximum_mp_native": 68,
+          "maximum_hp_local": 76
+        }
+      ],
+      "requirements": [
+        [
+          0,
+          9,
+          0,
+          0
+        ],
+        [
+          0,
+          9,
+          1,
+          0
+        ],
+        [
+          0,
+          10,
+          0,
+          0
+        ],
+        [
+          0,
+          10,
+          1,
+          1
+        ],
+        [
+          1,
+          9,
+          0,
+          0
+        ],
+        [
+          1,
+          9,
+          1,
+          0
+        ],
+        [
+          1,
+          10,
+          0,
+          0
+        ],
+        [
+          1,
+          10,
+          1,
+          1
+        ]
+      ],
+      "roundtrip_exact": true,
+      "instructions": 18414,
+      "faults": []
+    },
+    {
+      "race": 5,
+      "cap": 50,
+      "before": {
+        "sword_xp": 59268,
+        "sword_level": 49,
+        "points": [
+          28.0,
+          31.0,
+          35.0,
+          38.0
+        ],
+        "base_levels": [
+          15,
+          16,
+          17,
+          18
+        ],
+        "level_sum": 66,
+        "strength_getter": 15,
+        "stamina_getter": 18,
+        "intelligence_getter": 17,
+        "maximum_mp_native": 85,
+        "maximum_hp_local": 72
+      },
+      "xp_inputs": [
+        63118,
+        63119,
+        67217,
+        67218
+      ],
+      "states": [
+        {
+          "sword_xp": 63118,
+          "sword_level": 50,
+          "points": [
+            34.0,
+            31.0,
+            35.0,
+            42.0
+          ],
+          "base_levels": [
+            16,
+            16,
+            17,
+            19
+          ],
+          "level_sum": 68,
+          "strength_getter": 16,
+          "stamina_getter": 19,
+          "intelligence_getter": 17,
+          "maximum_mp_native": 85,
+          "maximum_hp_local": 76
+        },
+        {
+          "sword_xp": 63119,
+          "sword_level": 50,
+          "points": [
+            34.0,
+            31.0,
+            35.0,
+            42.0
+          ],
+          "base_levels": [
+            16,
+            16,
+            17,
+            19
+          ],
+          "level_sum": 68,
+          "strength_getter": 16,
+          "stamina_getter": 19,
+          "intelligence_getter": 17,
+          "maximum_mp_native": 85,
+          "maximum_hp_local": 76
+        },
+        {
+          "sword_xp": 67217,
+          "sword_level": 50,
+          "points": [
+            34.0,
+            31.0,
+            35.0,
+            42.0
+          ],
+          "base_levels": [
+            16,
+            16,
+            17,
+            19
+          ],
+          "level_sum": 68,
+          "strength_getter": 16,
+          "stamina_getter": 19,
+          "intelligence_getter": 17,
+          "maximum_mp_native": 85,
+          "maximum_hp_local": 76
+        },
+        {
+          "sword_xp": 63118,
+          "sword_level": 50,
+          "points": [
+            34.0,
+            31.0,
+            35.0,
+            42.0
+          ],
+          "base_levels": [
+            16,
+            16,
+            17,
+            19
+          ],
+          "level_sum": 68,
+          "strength_getter": 16,
+          "stamina_getter": 19,
+          "intelligence_getter": 17,
+          "maximum_mp_native": 85,
+          "maximum_hp_local": 76
+        }
+      ],
+      "requirements": [
+        [
+          0,
+          9,
+          0,
+          0
+        ],
+        [
+          0,
+          9,
+          1,
+          0
+        ],
+        [
+          0,
+          10,
+          0,
+          0
+        ],
+        [
+          0,
+          10,
+          1,
+          1
+        ],
+        [
+          1,
+          9,
+          0,
+          0
+        ],
+        [
+          1,
+          9,
+          1,
+          0
+        ],
+        [
+          1,
+          10,
+          0,
+          0
+        ],
+        [
+          1,
+          10,
+          1,
+          1
+        ]
+      ],
+      "roundtrip_exact": true,
+      "instructions": 18414,
+      "faults": []
+    },
+    {
+      "race": 6,
+      "cap": 50,
+      "before": {
+        "sword_xp": 59268,
+        "sword_level": 49,
+        "points": [
+          28.0,
+          31.0,
+          35.0,
+          38.0
+        ],
+        "base_levels": [
+          15,
+          16,
+          17,
+          18
+        ],
+        "level_sum": 66,
+        "strength_getter": 15,
+        "stamina_getter": 18,
+        "intelligence_getter": 17,
+        "maximum_mp_native": 51,
+        "maximum_hp_local": 72
+      },
+      "xp_inputs": [
+        63118,
+        63119,
+        67217,
+        67218
+      ],
+      "states": [
+        {
+          "sword_xp": 63118,
+          "sword_level": 50,
+          "points": [
+            34.0,
+            31.0,
+            35.0,
+            42.0
+          ],
+          "base_levels": [
+            16,
+            16,
+            17,
+            19
+          ],
+          "level_sum": 68,
+          "strength_getter": 16,
+          "stamina_getter": 19,
+          "intelligence_getter": 17,
+          "maximum_mp_native": 51,
+          "maximum_hp_local": 76
+        },
+        {
+          "sword_xp": 63119,
+          "sword_level": 50,
+          "points": [
+            34.0,
+            31.0,
+            35.0,
+            42.0
+          ],
+          "base_levels": [
+            16,
+            16,
+            17,
+            19
+          ],
+          "level_sum": 68,
+          "strength_getter": 16,
+          "stamina_getter": 19,
+          "intelligence_getter": 17,
+          "maximum_mp_native": 51,
+          "maximum_hp_local": 76
+        },
+        {
+          "sword_xp": 67217,
+          "sword_level": 50,
+          "points": [
+            34.0,
+            31.0,
+            35.0,
+            42.0
+          ],
+          "base_levels": [
+            16,
+            16,
+            17,
+            19
+          ],
+          "level_sum": 68,
+          "strength_getter": 16,
+          "stamina_getter": 19,
+          "intelligence_getter": 17,
+          "maximum_mp_native": 51,
+          "maximum_hp_local": 76
+        },
+        {
+          "sword_xp": 63118,
+          "sword_level": 50,
+          "points": [
+            34.0,
+            31.0,
+            35.0,
+            42.0
+          ],
+          "base_levels": [
+            16,
+            16,
+            17,
+            19
+          ],
+          "level_sum": 68,
+          "strength_getter": 16,
+          "stamina_getter": 19,
+          "intelligence_getter": 17,
+          "maximum_mp_native": 51,
+          "maximum_hp_local": 76
+        }
+      ],
+      "requirements": [
+        [
+          0,
+          9,
+          0,
+          0
+        ],
+        [
+          0,
+          9,
+          1,
+          0
+        ],
+        [
+          0,
+          10,
+          0,
+          0
+        ],
+        [
+          0,
+          10,
+          1,
+          1
+        ],
+        [
+          1,
+          9,
+          0,
+          0
+        ],
+        [
+          1,
+          9,
+          1,
+          0
+        ],
+        [
+          1,
+          10,
+          0,
+          0
+        ],
+        [
+          1,
+          10,
+          1,
+          1
+        ]
+      ],
+      "roundtrip_exact": true,
+      "instructions": 18414,
+      "faults": []
+    },
+    {
+      "race": 7,
+      "cap": 50,
+      "before": {
+        "sword_xp": 59268,
+        "sword_level": 49,
+        "points": [
+          28.0,
+          31.0,
+          35.0,
+          38.0
+        ],
+        "base_levels": [
+          15,
+          16,
+          17,
+          18
+        ],
+        "level_sum": 66,
+        "strength_getter": 15,
+        "stamina_getter": 18,
+        "intelligence_getter": 17,
+        "maximum_mp_native": 51,
+        "maximum_hp_local": 72
+      },
+      "xp_inputs": [
+        63118,
+        63119,
+        67217,
+        67218
+      ],
+      "states": [
+        {
+          "sword_xp": 63118,
+          "sword_level": 50,
+          "points": [
+            34.0,
+            31.0,
+            35.0,
+            42.0
+          ],
+          "base_levels": [
+            16,
+            16,
+            17,
+            19
+          ],
+          "level_sum": 68,
+          "strength_getter": 16,
+          "stamina_getter": 19,
+          "intelligence_getter": 17,
+          "maximum_mp_native": 51,
+          "maximum_hp_local": 76
+        },
+        {
+          "sword_xp": 63119,
+          "sword_level": 50,
+          "points": [
+            34.0,
+            31.0,
+            35.0,
+            42.0
+          ],
+          "base_levels": [
+            16,
+            16,
+            17,
+            19
+          ],
+          "level_sum": 68,
+          "strength_getter": 16,
+          "stamina_getter": 19,
+          "intelligence_getter": 17,
+          "maximum_mp_native": 51,
+          "maximum_hp_local": 76
+        },
+        {
+          "sword_xp": 67217,
+          "sword_level": 50,
+          "points": [
+            34.0,
+            31.0,
+            35.0,
+            42.0
+          ],
+          "base_levels": [
+            16,
+            16,
+            17,
+            19
+          ],
+          "level_sum": 68,
+          "strength_getter": 16,
+          "stamina_getter": 19,
+          "intelligence_getter": 17,
+          "maximum_mp_native": 51,
+          "maximum_hp_local": 76
+        },
+        {
+          "sword_xp": 63118,
+          "sword_level": 50,
+          "points": [
+            34.0,
+            31.0,
+            35.0,
+            42.0
+          ],
+          "base_levels": [
+            16,
+            16,
+            17,
+            19
+          ],
+          "level_sum": 68,
+          "strength_getter": 16,
+          "stamina_getter": 19,
+          "intelligence_getter": 17,
+          "maximum_mp_native": 51,
+          "maximum_hp_local": 76
+        }
+      ],
+      "requirements": [
+        [
+          0,
+          9,
+          0,
+          0
+        ],
+        [
+          0,
+          9,
+          1,
+          0
+        ],
+        [
+          0,
+          10,
+          0,
+          0
+        ],
+        [
+          0,
+          10,
+          1,
+          1
+        ],
+        [
+          1,
+          9,
+          0,
+          0
+        ],
+        [
+          1,
+          9,
+          1,
+          0
+        ],
+        [
+          1,
+          10,
+          0,
+          0
+        ],
+        [
+          1,
+          10,
+          1,
+          1
+        ]
+      ],
+      "roundtrip_exact": true,
+      "instructions": 18414,
+      "faults": []
+    },
+    {
+      "race": 8,
+      "cap": 50,
+      "before": {
+        "sword_xp": 59268,
+        "sword_level": 49,
+        "points": [
+          28.0,
+          31.0,
+          35.0,
+          38.0
+        ],
+        "base_levels": [
+          15,
+          16,
+          17,
+          18
+        ],
+        "level_sum": 66,
+        "strength_getter": 15,
+        "stamina_getter": 18,
+        "intelligence_getter": 17,
+        "maximum_mp_native": 17,
+        "maximum_hp_local": 72
+      },
+      "xp_inputs": [
+        63118,
+        63119,
+        67217,
+        67218
+      ],
+      "states": [
+        {
+          "sword_xp": 63118,
+          "sword_level": 50,
+          "points": [
+            34.0,
+            31.0,
+            35.0,
+            42.0
+          ],
+          "base_levels": [
+            16,
+            16,
+            17,
+            19
+          ],
+          "level_sum": 68,
+          "strength_getter": 16,
+          "stamina_getter": 19,
+          "intelligence_getter": 17,
+          "maximum_mp_native": 17,
+          "maximum_hp_local": 76
+        },
+        {
+          "sword_xp": 63119,
+          "sword_level": 50,
+          "points": [
+            34.0,
+            31.0,
+            35.0,
+            42.0
+          ],
+          "base_levels": [
+            16,
+            16,
+            17,
+            19
+          ],
+          "level_sum": 68,
+          "strength_getter": 16,
+          "stamina_getter": 19,
+          "intelligence_getter": 17,
+          "maximum_mp_native": 17,
+          "maximum_hp_local": 76
+        },
+        {
+          "sword_xp": 67217,
+          "sword_level": 50,
+          "points": [
+            34.0,
+            31.0,
+            35.0,
+            42.0
+          ],
+          "base_levels": [
+            16,
+            16,
+            17,
+            19
+          ],
+          "level_sum": 68,
+          "strength_getter": 16,
+          "stamina_getter": 19,
+          "intelligence_getter": 17,
+          "maximum_mp_native": 17,
+          "maximum_hp_local": 76
+        },
+        {
+          "sword_xp": 63118,
+          "sword_level": 50,
+          "points": [
+            34.0,
+            31.0,
+            35.0,
+            42.0
+          ],
+          "base_levels": [
+            16,
+            16,
+            17,
+            19
+          ],
+          "level_sum": 68,
+          "strength_getter": 16,
+          "stamina_getter": 19,
+          "intelligence_getter": 17,
+          "maximum_mp_native": 17,
+          "maximum_hp_local": 76
+        }
+      ],
+      "requirements": [
+        [
+          0,
+          9,
+          0,
+          0
+        ],
+        [
+          0,
+          9,
+          1,
+          0
+        ],
+        [
+          0,
+          10,
+          0,
+          0
+        ],
+        [
+          0,
+          10,
+          1,
+          1
+        ],
+        [
+          1,
+          9,
+          0,
+          0
+        ],
+        [
+          1,
+          9,
+          1,
+          0
+        ],
+        [
+          1,
+          10,
+          0,
+          0
+        ],
+        [
+          1,
+          10,
+          1,
+          1
+        ]
+      ],
+      "roundtrip_exact": true,
+      "instructions": 18321,
+      "faults": []
+    },
+    {
+      "race": 9,
+      "cap": 50,
+      "before": {
+        "sword_xp": 59268,
+        "sword_level": 49,
+        "points": [
+          28.0,
+          31.0,
+          35.0,
+          38.0
+        ],
+        "base_levels": [
+          15,
+          16,
+          17,
+          18
+        ],
+        "level_sum": 66,
+        "strength_getter": 15,
+        "stamina_getter": 18,
+        "intelligence_getter": 17,
+        "maximum_mp_native": 17,
+        "maximum_hp_local": 72
+      },
+      "xp_inputs": [
+        63118,
+        63119,
+        67217,
+        67218
+      ],
+      "states": [
+        {
+          "sword_xp": 63118,
+          "sword_level": 50,
+          "points": [
+            34.0,
+            31.0,
+            35.0,
+            42.0
+          ],
+          "base_levels": [
+            16,
+            16,
+            17,
+            19
+          ],
+          "level_sum": 68,
+          "strength_getter": 16,
+          "stamina_getter": 19,
+          "intelligence_getter": 17,
+          "maximum_mp_native": 17,
+          "maximum_hp_local": 76
+        },
+        {
+          "sword_xp": 63119,
+          "sword_level": 50,
+          "points": [
+            34.0,
+            31.0,
+            35.0,
+            42.0
+          ],
+          "base_levels": [
+            16,
+            16,
+            17,
+            19
+          ],
+          "level_sum": 68,
+          "strength_getter": 16,
+          "stamina_getter": 19,
+          "intelligence_getter": 17,
+          "maximum_mp_native": 17,
+          "maximum_hp_local": 76
+        },
+        {
+          "sword_xp": 67217,
+          "sword_level": 50,
+          "points": [
+            34.0,
+            31.0,
+            35.0,
+            42.0
+          ],
+          "base_levels": [
+            16,
+            16,
+            17,
+            19
+          ],
+          "level_sum": 68,
+          "strength_getter": 16,
+          "stamina_getter": 19,
+          "intelligence_getter": 17,
+          "maximum_mp_native": 17,
+          "maximum_hp_local": 76
+        },
+        {
+          "sword_xp": 63118,
+          "sword_level": 50,
+          "points": [
+            34.0,
+            31.0,
+            35.0,
+            42.0
+          ],
+          "base_levels": [
+            16,
+            16,
+            17,
+            19
+          ],
+          "level_sum": 68,
+          "strength_getter": 16,
+          "stamina_getter": 19,
+          "intelligence_getter": 17,
+          "maximum_mp_native": 17,
+          "maximum_hp_local": 76
+        }
+      ],
+      "requirements": [
+        [
+          0,
+          9,
+          0,
+          0
+        ],
+        [
+          0,
+          9,
+          1,
+          0
+        ],
+        [
+          0,
+          10,
+          0,
+          0
+        ],
+        [
+          0,
+          10,
+          1,
+          1
+        ],
+        [
+          1,
+          9,
+          0,
+          0
+        ],
+        [
+          1,
+          9,
+          1,
+          0
+        ],
+        [
+          1,
+          10,
+          0,
+          0
+        ],
+        [
+          1,
+          10,
+          1,
+          1
+        ]
+      ],
+      "roundtrip_exact": true,
+      "instructions": 18321,
+      "faults": []
+    },
+    {
+      "race": 10,
+      "cap": 50,
+      "before": {
+        "sword_xp": 59268,
+        "sword_level": 49,
+        "points": [
+          28.0,
+          31.0,
+          35.0,
+          38.0
+        ],
+        "base_levels": [
+          15,
+          16,
+          17,
+          18
+        ],
+        "level_sum": 66,
+        "strength_getter": 15,
+        "stamina_getter": 18,
+        "intelligence_getter": 17,
+        "maximum_mp_native": 5,
+        "maximum_hp_local": 72
+      },
+      "xp_inputs": [
+        63118,
+        63119,
+        67217,
+        67218
+      ],
+      "states": [
+        {
+          "sword_xp": 63118,
+          "sword_level": 50,
+          "points": [
+            34.0,
+            31.0,
+            35.0,
+            42.0
+          ],
+          "base_levels": [
+            16,
+            16,
+            17,
+            19
+          ],
+          "level_sum": 68,
+          "strength_getter": 16,
+          "stamina_getter": 19,
+          "intelligence_getter": 17,
+          "maximum_mp_native": 5,
+          "maximum_hp_local": 76
+        },
+        {
+          "sword_xp": 63119,
+          "sword_level": 50,
+          "points": [
+            34.0,
+            31.0,
+            35.0,
+            42.0
+          ],
+          "base_levels": [
+            16,
+            16,
+            17,
+            19
+          ],
+          "level_sum": 68,
+          "strength_getter": 16,
+          "stamina_getter": 19,
+          "intelligence_getter": 17,
+          "maximum_mp_native": 5,
+          "maximum_hp_local": 76
+        },
+        {
+          "sword_xp": 67217,
+          "sword_level": 50,
+          "points": [
+            34.0,
+            31.0,
+            35.0,
+            42.0
+          ],
+          "base_levels": [
+            16,
+            16,
+            17,
+            19
+          ],
+          "level_sum": 68,
+          "strength_getter": 16,
+          "stamina_getter": 19,
+          "intelligence_getter": 17,
+          "maximum_mp_native": 5,
+          "maximum_hp_local": 76
+        },
+        {
+          "sword_xp": 63118,
+          "sword_level": 50,
+          "points": [
+            34.0,
+            31.0,
+            35.0,
+            42.0
+          ],
+          "base_levels": [
+            16,
+            16,
+            17,
+            19
+          ],
+          "level_sum": 68,
+          "strength_getter": 16,
+          "stamina_getter": 19,
+          "intelligence_getter": 17,
+          "maximum_mp_native": 5,
+          "maximum_hp_local": 76
+        }
+      ],
+      "requirements": [
+        [
+          0,
+          9,
+          0,
+          0
+        ],
+        [
+          0,
+          9,
+          1,
+          0
+        ],
+        [
+          0,
+          10,
+          0,
+          0
+        ],
+        [
+          0,
+          10,
+          1,
+          1
+        ],
+        [
+          1,
+          9,
+          0,
+          0
+        ],
+        [
+          1,
+          9,
+          1,
+          0
+        ],
+        [
+          1,
+          10,
+          0,
+          0
+        ],
+        [
+          1,
+          10,
+          1,
+          1
+        ]
+      ],
+      "roundtrip_exact": true,
+      "instructions": 17751,
+      "faults": []
+    }
+  ],
+  "growth": [
+    {
+      "label": "ordinary",
+      "before": {
+        "sword_xp": 100,
+        "sword_level": 1,
+        "points": [
+          28.0,
+          31.0,
+          35.0,
+          38.0
+        ],
+        "base_levels": [
+          15,
+          16,
+          17,
+          18
+        ],
+        "level_sum": 66,
+        "strength_getter": 15,
+        "stamina_getter": 18,
+        "intelligence_getter": 17,
+        "maximum_mp_native": 51,
+        "maximum_hp_local": 72
+      },
+      "after": {
+        "sword_xp": 170,
+        "sword_level": 2,
+        "points": [
+          34.0,
+          31.0,
+          35.0,
+          42.0
+        ],
+        "base_levels": [
+          16,
+          16,
+          17,
+          19
+        ],
+        "level_sum": 68,
+        "strength_getter": 16,
+        "stamina_getter": 19,
+        "intelligence_getter": 17,
+        "maximum_mp_native": 51,
+        "maximum_hp_local": 76
+      },
+      "model_equal": true,
+      "duplicate_no_growth": true,
+      "roundtrip_exact": true,
+      "instructions": 13212,
+      "faults": []
+    },
+    {
+      "label": "low_minimum_setters",
+      "before": {
+        "sword_xp": 100,
+        "sword_level": 1,
+        "points": [
+          1.0,
+          2.0,
+          4.0,
+          5.0
+        ],
+        "base_levels": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "level_sum": 10,
+        "strength_getter": 1,
+        "stamina_getter": 4,
+        "intelligence_getter": 3,
+        "maximum_mp_native": 9,
+        "maximum_hp_local": 30
+      },
+      "after": {
+        "sword_xp": 170,
+        "sword_level": 2,
+        "points": [
+          7.0,
+          6.0,
+          6.0,
+          9.0
+        ],
+        "base_levels": [
+          6,
+          5,
+          5,
+          7
+        ],
+        "level_sum": 23,
+        "strength_getter": 6,
+        "stamina_getter": 7,
+        "intelligence_getter": 5,
+        "maximum_mp_native": 15,
+        "maximum_hp_local": 30
+      },
+      "model_equal": true,
+      "duplicate_no_growth": true,
+      "roundtrip_exact": true,
+      "instructions": 11627,
+      "faults": []
+    },
+    {
+      "label": "sum349",
+      "before": {
+        "sword_xp": 100,
+        "sword_level": 1,
+        "points": [
+          863.0,
+          863.0,
+          863.0,
+          623.0
+        ],
+        "base_levels": [
+          90,
+          90,
+          90,
+          79
+        ],
+        "level_sum": 349,
+        "strength_getter": 90,
+        "stamina_getter": 79,
+        "intelligence_getter": 90,
+        "maximum_mp_native": 270,
+        "maximum_hp_local": 316
+      },
+      "after": {
+        "sword_xp": 170,
+        "sword_level": 2,
+        "points": [
+          869.0,
+          863.0,
+          863.0,
+          627.0
+        ],
+        "base_levels": [
+          90,
+          90,
+          90,
+          79
+        ],
+        "level_sum": 349,
+        "strength_getter": 90,
+        "stamina_getter": 79,
+        "intelligence_getter": 90,
+        "maximum_mp_native": 270,
+        "maximum_hp_local": 316
+      },
+      "model_equal": true,
+      "duplicate_no_growth": true,
+      "roundtrip_exact": true,
+      "instructions": 22764,
+      "faults": []
+    },
+    {
+      "label": "sum350",
+      "before": {
+        "sword_xp": 100,
+        "sword_level": 1,
+        "points": [
+          863.0,
+          863.0,
+          863.0,
+          642.0
+        ],
+        "base_levels": [
+          90,
+          90,
+          90,
+          80
+        ],
+        "level_sum": 350,
+        "strength_getter": 90,
+        "stamina_getter": 80,
+        "intelligence_getter": 90,
+        "maximum_mp_native": 270,
+        "maximum_hp_local": 320
+      },
+      "after": {
+        "sword_xp": 170,
+        "sword_level": 2,
+        "points": [
+          869.0,
+          863.0,
+          863.0,
+          642.0
+        ],
+        "base_levels": [
+          90,
+          90,
+          90,
+          80
+        ],
+        "level_sum": 350,
+        "strength_getter": 90,
+        "stamina_getter": 80,
+        "intelligence_getter": 90,
+        "maximum_mp_native": 270,
+        "maximum_hp_local": 320
+      },
+      "model_equal": true,
+      "duplicate_no_growth": true,
+      "roundtrip_exact": true,
+      "instructions": 17934,
+      "faults": []
+    },
+    {
+      "label": "input351_normalization",
+      "before": {
+        "sword_xp": 100,
+        "sword_level": 1,
+        "points": [
+          836.0,
+          863.0,
+          863.0,
+          661.0
+        ],
+        "base_levels": [
+          89,
+          90,
+          90,
+          81
+        ],
+        "level_sum": 350,
+        "strength_getter": 89,
+        "stamina_getter": 81,
+        "intelligence_getter": 90,
+        "maximum_mp_native": 270,
+        "maximum_hp_local": 324
+      },
+      "after": {
+        "sword_xp": 170,
+        "sword_level": 2,
+        "points": [
+          842.0,
+          863.0,
+          863.0,
+          661.0
+        ],
+        "base_levels": [
+          89,
+          90,
+          90,
+          81
+        ],
+        "level_sum": 350,
+        "strength_getter": 89,
+        "stamina_getter": 81,
+        "intelligence_getter": 90,
+        "maximum_mp_native": 270,
+        "maximum_hp_local": 324
+      },
+      "model_equal": true,
+      "duplicate_no_growth": true,
+      "roundtrip_exact": true,
+      "instructions": 17917,
+      "faults": []
+    },
+    {
+      "label": "input396_normalization",
+      "before": {
+        "sword_xp": 100,
+        "sword_level": 1,
+        "points": [
+          787.0,
+          787.0,
+          811.0,
+          811.0
+        ],
+        "base_levels": [
+          87,
+          87,
+          88,
+          88
+        ],
+        "level_sum": 350,
+        "strength_getter": 87,
+        "stamina_getter": 88,
+        "intelligence_getter": 88,
+        "maximum_mp_native": 264,
+        "maximum_hp_local": 352
+      },
+      "after": {
+        "sword_xp": 170,
+        "sword_level": 2,
+        "points": [
+          793.0,
+          787.0,
+          811.0,
+          811.0
+        ],
+        "base_levels": [
+          87,
+          87,
+          88,
+          88
+        ],
+        "level_sum": 350,
+        "strength_getter": 87,
+        "stamina_getter": 88,
+        "intelligence_getter": 88,
+        "maximum_mp_native": 264,
+        "maximum_hp_local": 352
+      },
+      "model_equal": true,
+      "duplicate_no_growth": true,
+      "roundtrip_exact": true,
+      "instructions": 17883,
+      "faults": []
+    },
+    {
+      "label": "tie349",
+      "before": {
+        "sword_xp": 100,
+        "sword_level": 1,
+        "points": [
+          1158.0,
+          1158.0,
+          1158.0,
+          254.0
+        ],
+        "base_levels": [
+          99,
+          99,
+          99,
+          52
+        ],
+        "level_sum": 349,
+        "strength_getter": 99,
+        "stamina_getter": 52,
+        "intelligence_getter": 99,
+        "maximum_mp_native": 297,
+        "maximum_hp_local": 208
+      },
+      "after": {
+        "sword_xp": 170,
+        "sword_level": 2,
+        "points": [
+          1164.0,
+          1158.0,
+          1158.0,
+          258.0
+        ],
+        "base_levels": [
+          99,
+          99,
+          99,
+          52
+        ],
+        "level_sum": 349,
+        "strength_getter": 99,
+        "stamina_getter": 52,
+        "intelligence_getter": 99,
+        "maximum_mp_native": 297,
+        "maximum_hp_local": 208
+      },
+      "model_equal": true,
+      "duplicate_no_growth": true,
+      "roundtrip_exact": true,
+      "instructions": 22764,
+      "faults": []
+    },
+    {
+      "label": "two_crossings_overflow",
+      "before": {
+        "sword_xp": 100,
+        "sword_level": 1,
+        "points": [
+          889.0,
+          863.0,
+          863.0,
+          641.0
+        ],
+        "base_levels": [
+          90,
+          90,
+          90,
+          79
+        ],
+        "level_sum": 349,
+        "strength_getter": 90,
+        "stamina_getter": 79,
+        "intelligence_getter": 90,
+        "maximum_mp_native": 270,
+        "maximum_hp_local": 316
+      },
+      "after": {
+        "sword_xp": 170,
+        "sword_level": 2,
+        "points": [
+          863.0,
+          863.0,
+          863.0,
+          645.0
+        ],
+        "base_levels": [
+          90,
+          90,
+          90,
+          80
+        ],
+        "level_sum": 350,
+        "strength_getter": 90,
+        "stamina_getter": 80,
+        "intelligence_getter": 90,
+        "maximum_mp_native": 270,
+        "maximum_hp_local": 320
+      },
+      "model_equal": true,
+      "duplicate_no_growth": true,
+      "roundtrip_exact": true,
+      "instructions": 22887,
+      "faults": []
+    },
+    {
+      "label": "str100_saturation",
+      "before": {
+        "sword_xp": 100,
+        "sword_level": 1,
+        "points": [
+          1200.0,
+          642.0,
+          642.0,
+          642.0
+        ],
+        "base_levels": [
+          100,
+          80,
+          80,
+          80
+        ],
+        "level_sum": 340,
+        "strength_getter": 100,
+        "stamina_getter": 80,
+        "intelligence_getter": 80,
+        "maximum_mp_native": 240,
+        "maximum_hp_local": 320
+      },
+      "after": {
+        "sword_xp": 170,
+        "sword_level": 2,
+        "points": [
+          1200.0,
+          642.0,
+          642.0,
+          646.0
+        ],
+        "base_levels": [
+          100,
+          80,
+          80,
+          80
+        ],
+        "level_sum": 340,
+        "strength_getter": 100,
+        "stamina_getter": 80,
+        "intelligence_getter": 80,
+        "maximum_mp_native": 240,
+        "maximum_hp_local": 320
+      },
+      "model_equal": true,
+      "duplicate_no_growth": true,
+      "roundtrip_exact": true,
+      "instructions": 22471,
+      "faults": []
+    }
+  ],
+  "save_sha256_before": "4393644de86e60535ed3350e057b5180a7f99d4f853427a9cf472c75cc928951",
+  "save_sha256_after": "4393644de86e60535ed3350e057b5180a7f99d4f853427a9cf472c75cc928951"
+}

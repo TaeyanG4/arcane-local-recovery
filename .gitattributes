@@ -1,0 +1,14 @@
+* text=auto eol=lf
+*.py text eol=lf
+*.md text eol=lf
+*.json text eol=lf
+*.yml text eol=lf
+*.cmd text eol=crlf
+*.png binary
+*.bin binary
+*.zip binary
+# Frozen proof inputs retain their original bytes, including whitespace.
+/inspection/sol-npc-protocol-research/dialog_fixture.py -text -whitespace
+/docs/astra-native-dialogue-design.md -text -whitespace
+# Entry registries carry SHA-256 guards over their exact source bytes.
+/arcane/data/*.json -text -whitespace

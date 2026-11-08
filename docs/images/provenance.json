@@ -1,0 +1,66 @@
+[
+  {
+    "file": "login.png",
+    "source": "codex-clipboard-351a232e-9205-48a1-b92e-aaeda8b0d7a7.png",
+    "source_kind": "user-provided screenshot",
+    "source_sha256": "44b7c670790d12a847b44f2e8e36b82f364da384f73182c0490a0db65357263b",
+    "source_size": [
+      1022,
+      797
+    ],
+    "crop": [
+      0,
+      29,
+      1022,
+      797
+    ],
+    "note": "초기 로그인: 서버 접속 중",
+    "sha256": "00b8107d3be5f264ff5aef80e94bc94029c5143bb8f72c9cc3528696ad9866ae",
+    "size": [
+      1022,
+      768
+    ],
+    "capture_version": "early restoration; not v20 acceptance"
+  },
+  {
+    "file": "ingame.png",
+    "source": "codex-clipboard-6f78e516-8831-4403-a918-9d6a5d09e74b.png",
+    "source_kind": "user-provided screenshot",
+    "source_sha256": "3bd94a21f1aa40070a3737bc2b887d573a5fc1d40258b33cd3c85c92182d23c0",
+    "source_size": [
+      1027,
+      797
+    ],
+    "crop": [
+      0,
+      29,
+      800,
+      629
+    ],
+    "note": "초기 인게임: 확대 수정 전 캡처의 원본 게임 영역",
+    "sha256": "8e32a186aa6ea87d606210317d802ec5daebc1b87736785686883e0344a9b69e",
+    "size": [
+      800,
+      600
+    ],
+    "capture_version": "early restoration; not v20 acceptance"
+  },
+  {
+    "file": "map.png",
+    "source": "codex-clipboard-dc13a809-2f34-44b8-b84f-47fcc85e6603.png",
+    "source_kind": "user-provided screenshot",
+    "source_sha256": "bdfe0eb08f6c24060e27e2abf6896159bd6d1398e73521ffe81312e2430871d8",
+    "source_size": [
+      509,
+      501
+    ],
+    "crop": null,
+    "note": "사용자 제공 지도 아이템 화면",
+    "sha256": "899a2767a2cd329d85255ce8047af27d646ccef19f2fed28c622881399b9fac6",
+    "size": [
+      509,
+      501
+    ],
+    "capture_version": "early restoration; not v20 acceptance"
+  }
+]

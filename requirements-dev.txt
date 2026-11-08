@@ -1,0 +1,4 @@
+# Native regression and binary inspection only. Playing uses Python's stdlib.
+pefile==2023.2.7
+unicorn==2.1.4
+capstone==5.0.9
