@@ -1,6 +1,6 @@
 """Recheck 15 provisional field entries from original resources, without game or saves.
 
-Version: 1.0.0. Run from the project root with Python 3.12+:
+Version: 1.1.0. Run from the project root with Python 3.12+:
     python inspection/field-research/probe_entry_candidates.py
 
 The fixed coordinates are local reconstruction candidates. This static probe does
@@ -120,10 +120,7 @@ class SpriteFrames:
         self.files = {}
         self.cache = {}
 
-    def read(self, kind, subtype, variant):
-        key = (kind, subtype, variant)
-        if key in self.cache:
-            return self.cache[key]
+    def _file(self, kind, subtype):
         name = self.names.get((kind, subtype))
         if name is None:
             raise ValueError("missing sprite.inc name")
@@ -137,12 +134,13 @@ class SpriteFrames:
         if data is None:
             data = path.read_bytes()
             self.files[path] = data
-        palette_count = struct.unpack_from("<I", data)[0]
-        header = 4 + 0x404 * palette_count
-        frame_count = struct.unpack_from("<H", data, header + 6)[0]
-        if variant >= frame_count:
-            raise ValueError(f"frame {variant} outside {path.name} count {frame_count}")
-        record = struct.unpack_from("<I", data, header + 11 + 4 * variant)[0] + 1
+        return path, data
+
+    @staticmethod
+    def _frame(path, data, variant, count, offsets):
+        if not 0 <= variant < count:
+            raise ValueError(f"frame {variant} outside {path.name} count {count}")
+        record = struct.unpack_from("<I", data, offsets + 4 * variant)[0] + 1
         if record + 60 > len(data):
             raise ValueError(f"frame offset outside {path.name}")
         rect = struct.unpack_from("<4i", data, record + 16)
@@ -153,7 +151,42 @@ class SpriteFrames:
         if metadata_at + 6 > len(data):
             raise ValueError(f"frame metadata outside {path.name}")
         height = struct.unpack_from("<H", data, metadata_at)[0]
-        result = (rect, height, data[metadata_at + 4], data[metadata_at + 5])
+        return (rect, height, data[metadata_at + 4], data[metadata_at + 5])
+
+    def read_native(self, kind, subtype, variant=None):
+        """Original486b90 direction-table layout, checked with native sprites.
+
+        All frames of an animated obstacle are needed for conservative geometry;
+        a stored animation variant must not be assumed to be a frame index.
+        The older read() remains for byte-for-byte frozen edge evidence.
+        """
+        path, data = self._file(kind, subtype)
+        palettes = struct.unpack_from('<I', data)[0]
+        header = 4 + 0x404 * palettes
+        if not 0 <= palettes <= 256 or header+6 > len(data):
+            raise ValueError('invalid sprite palette/header')
+        directions = data[header+5]
+        at = header+6+directions*3
+        if not 1 <= directions <= 32 or at+2 > len(data):
+            raise ValueError('invalid sprite direction table')
+        count = struct.unpack_from('<H',data,at)[0]
+        offsets = at+2
+        if count == 0 or offsets+count*4 > len(data):
+            raise ValueError('invalid sprite frame table')
+        indices = range(count) if variant is None else (variant,)
+        return [self._frame(path,data,i,count,offsets) for i in indices]
+
+    def read(self, kind, subtype, variant):
+        # Frozen historical candidate/edge interpretation. New navigation uses
+        # read_native instead; do not rewrite accepted registry hashes here.
+        key = (kind, subtype, variant)
+        if key in self.cache:
+            return self.cache[key]
+        path, data = self._file(kind, subtype)
+        palette_count = struct.unpack_from("<I", data)[0]
+        header = 4 + 0x404 * palette_count
+        frame_count = struct.unpack_from("<H", data, header + 6)[0]
+        result = self._frame(path,data,variant,frame_count,header+11)
         self.cache[key] = result
         return result
 

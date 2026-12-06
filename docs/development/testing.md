@@ -1,41 +1,47 @@
 # 검증 안내
 
-## 기본 검사
+기준: 2026-12-06 공개 스냅샷. 자동 검사, 원본 x86 격리 실행, 실제 게임 화면 확인을 구분합니다.
 
-```powershell
-python tools/run_tests.py --suite core
-python tools/check_publication.py
-```
+## 원본 자산 없이 검사
 
-기본 suite는 원본 게임·DLL·서버 실행이 필요 없는 저장·화면 설정·창 복구의 격리 검사를 수행합니다. CI는 Windows/Python3.12에서 기본 suite, Python 구문, 공개 파일·문서 링크·화면 출처 검사를 실행합니다. 창 복구 테스트는 Win32 경계를 모의하고 실제 게임 창을 조작하지 않습니다.
-
-## 전체 검사
+Windows와 Python3.12, Rust stable/MSVC 및 C++ 빌드 도구를 준비합니다.
 
 ```powershell
 python -m pip install -r requirements-dev.txt
-python tools/run_tests.py --suite full
+python tools/run_tests.py --suite core
+python tools/run_tests.py --suite rust
+cargo fmt --manifest-path arcane/rust/Cargo.toml --check
+cargo clippy --locked --manifest-path arcane/rust/Cargo.toml --all-targets -- -D warnings
+python tools/check_publication.py
 ```
 
-[설치 안내](../user/installation.md)에 따라 지원 원본을 준비해야 합니다. `runtime/`의 게임 자산과 수정 실행 파일, `inspection/extracted/Program_Executable_Files/Main.exe`가 필요합니다.
+core는 저장·화면 설정·모의 창/실행기·공개 경계를 검사합니다. rust는 Cargo.lock에 따른 Rust 검사와 Python 비교를 실행합니다. 일부 검사는 원본 자산이 없으면 건너뛰지만, 아직 누락 자산을 오류로 처리하는 검사도 있어 자산 없는 환경에서 전체 rust suite의 성공을 보장하지 않습니다. 공개 시 추가 검사는 중단했으며 이 경계는 후속 작업으로 남깁니다.
 
-전체 검사는 다음을 사용합니다.
+## 원본 자산이 있는 검사
 
-- 임시 SQLite: 이관·백업·소유권·revision·중복 지급·실제 SQL 실패 롤백.
-- loopback TCP: 로그인·이동·전투·거래·부분 전송 실패·재접속.
-- Unicorn: 원본 x86 writer/reader·registry·dispatcher·모션·아이템 커서.
+[설치 안내](../user/installation.md)에 따라 지원 원본과 runtime을 준비한 뒤 실행합니다.
 
-소리 출력·픽셀 렌더링·일부 운영체제 경계는 격리합니다. 자동 검사 통과는 실제 클릭·시각적 타격감·모든 지형의 보행 가능성에 대한 확인이 아닙니다.
+```powershell
+python tools/run_tests.py --suite full
+python tools/run_tests.py --module test_axes
+python tools/run_tests.py --module test_map_overlay
+```
 
-## 최근 확인
+임시 SQLite에서 백업·이관·소유권·중복 지급·SQL 실패 롤백을, loopback TCP에서 실제 서버의 요청·응답·재접속을 검사합니다. Unicorn은 원본 writer/reader·dispatcher·아이템·모션 코드를 실행합니다. 지도는 화면 창을 만들지 않는 GDI 검사도 사용합니다. 실제 캐릭터 저장은 검사 대상으로 쓰지 않습니다.
 
-- v20 기능 마무리: 전체341개 통과, 171.450초.
-- GitHub 패키지 구조 변경 후: 전체341개 통과, 172.554초.
-- 기본 저장/설정/창 검사26개와 공개 경계 검사4개: 최종 공개 파일을 복사한 새 환경에서 총30개 통과, 0.404초.
-- Git 공개 파일만 복사한 별도 폴더 + 새 venv + 고정 의존성 설치: 기존341개와 당시 공개 검사3개를 합한344개 통과, 174.682초. 원본 자산은 기존 보존본을 참조하고 개인 저장은 가져오지 않았습니다.
-- 이후 추가한 `.env` 추적 거절을 포함해 공개 경계4개를 별도로 다시 통과했습니다.
-- 클라이언트 준비 `--check`: 현재 환경과 새 venv 모두 원본/패치 검사를 통과했고 파일 변경·게임 실행은 없었습니다.
-- Git 공개 파일109개 약5MB의 경로·흔한 비밀키·문서 링크·이미지 해시 검사 통과.
+## 공개 기준 소스의 최근 검증
 
-고정 JSON 데이터와 두 native 증명 파일의 줄바꿈 변환을 막아 Git을 거쳐도 해시 검증이 유지되는 것을 확인했습니다. 실행 시간은 당시 환경의 기록이며 성능 보장이 아닙니다.
+| 변경 | 확인한 근거 |
+| --- | --- |
+| 도끼6종 | 남녀 각각 원본 장착·공격 입력·sprite 모션, 성장132경계; 관련 고유 회귀54개, Rust25개, release TCP2개 통과 |
+| 던전 지도 표시 | 원본48포탈·좌표 대조, 지도 열기/크기/전환/닫기와 창 없는 GDI, 관련 회귀21개 및 지도·실행 지문17개 통과 |
+| 재접속 시체 | 사망 프레임 수정 전 실패 재현 후 관련35회귀와 release TCP 재접속/재시작 통과 |
+| 초반 진행 | 별도 테스트 캐릭터의 실제 첫 임무·사냥·회수·납품·장착·물약·재접속 확인 |
 
-실제 사용자 플레이 확인 순서는 [플레이 안내](../user/playing.md)를 참고하세요. 회귀를 위해 실제 `saves/arcane.sqlite3`를 수정하거나 게임 프로세스를 자동 실행하지 않습니다.
+검사 그룹은 서로 겹칩니다. 합산한 수치를 전체 회귀 수로 제시하지 않습니다. 도끼 배치의54개는 최초52개 통과 후 검사 코드의 SQLite 연결 정리와 PP 응답 재생 누락을 고쳐 나머지2개를 다시 통과한 최종 고유 결과입니다. 전체 suite를 그 시점에 재실행한 것은 아닙니다. [도끼 근거와 정책](axe-family.md)
+
+과거 v21 전체394개, 이후 전리품·도시 탐험 배치 전체775개 통과 기록은 해당 시점의 증거입니다. 현재 코드 전체에 대한 최신 완주 결과로 해석하지 않습니다.
+
+최신 지도·도끼·거래창 X의 실제 GUI, 정상 고숙련도 육성, 던전 입구부터 보스·출구까지의 정상 완주와 장기 균형은 남아 있습니다. 소리·조작감·지형 보행을 자동 검사만으로 완료 처리하지 않습니다.
+
+공개 checkout 재검사 결과와 제외 범위는 [공개 스냅샷 기록](release-20261206.md)에 기록합니다. 원본 유래 고정 JSON과 native 증명 파일은 Git 줄바꿈 변환을 제한합니다.

@@ -41,12 +41,17 @@ NPC_CONFIG=(
     ('K07/pharmacist','K07',49,2683,4701,0,'켈리'),
     ('K07/food','K07',71,2956,1426,0,'올가'),
     ('K07/general_store','K07',61,2683,4317,0,'제임스'),
+    ('L12/jamie','L12',63,3440,1872,0,'제이미'),
 )
-NPC_REVISIONS={row[0]:(1 if row[0]=='K07/instructor' else 2) for row in NPC_CONFIG}
+NPC_REVISIONS={row[0]:(1 if row[0] in ('K07/instructor','L12/jamie') else 2) for row in NPC_CONFIG}
+POTION_MERCHANTS=frozenset(('K07/pharmacist','L12/jamie'))
 ENCOUNTER_CONFIG=(
     ('K07/fowl/01','K07',205,4304,3696,0,40),
     ('K07/fowl/02','K07',205,4208,3792,0,40),
     ('K07/rat/01','K07',209,4304,3792,0,32),
+    # local_munt_hunt_v1: bounded terrain/static proxy, not original spawns.
+    ('L12/fowl/01','L12',205,4752,3136,0,40),
+    ('L12/rat/01','L12',209,4496,3136,0,32),
 )
 STARTER_DEFINITIONS=json.loads((ROOT/'arcane/data/starter-items.json').read_text(encoding='utf-8'))
 
@@ -691,6 +696,14 @@ class CharacterStore:
             db.execute('BEGIN IMMEDIATE')
             if db.execute('SELECT 1 FROM characters WHERE id=?',(owner_id,)).fetchone() is None:
                 raise SaveError('캐릭터가 없습니다.')
+            if map_id=='L12':
+                existing=[dict(row) for row in db.execute('''SELECT * FROM encounters
+                    WHERE owner_id=? AND (map='L12' OR spawn_key LIKE 'L12/%')''',(owner_id,))]
+                expected={tuple(row)+(1,) for row in ENCOUNTER_CONFIG if row[1]=='L12'}
+                fields=('spawn_key','map','definition_id','x','y','z','max_hp','config_revision')
+                if existing and (len(existing)!=len(expected) or
+                        {tuple(row[k] for k in fields) for row in existing}!=expected):
+                    raise SaveError('L12 사냥 배치가 지원하는 로컬 구성과 다릅니다.')
             for key,field,definition,x,y,z,hp in ENCOUNTER_CONFIG:
                 if field!=map_id: continue
                 existing=db.execute('SELECT 1 FROM encounters WHERE owner_id=? AND spawn_key=?',
@@ -717,7 +730,7 @@ class CharacterStore:
         fields=('npc_key','map','definition_id','x','y','z','display_name','config_revision')
         actual={tuple(row[key] for key in fields) for row in rows}
         legacy={tuple(row)+(1,) for row in LEGACY_NPC_CONFIG}
-        current={tuple(row)+(NPC_REVISIONS[row[0]],) for row in NPC_CONFIG}
+        current={tuple(row)+(NPC_REVISIONS[row[0]],) for row in NPC_CONFIG if row[1]=='K07'}
         if len(rows)==len(legacy) and actual==legacy: return 1
         if len(rows)==len(current) and actual==current: return 2
         detail=[(row['npc_key'],row['definition_id'],row['x'],row['y'],row['config_revision'])
@@ -770,6 +783,7 @@ class CharacterStore:
                 raise SaveError('NPC 배치 이행 중 저장이 변경되었습니다. 다시 시작하세요.')
             for owner in before[3]:
                 for key,field,definition,x,y,z,name in NPC_CONFIG[1:]:
+                    if field!='K07': continue
                     if key=='K07/general_store':
                         wire_id=self._allocate_wire_id(db)
                         db.execute('''INSERT INTO npc_instances
@@ -798,6 +812,14 @@ class CharacterStore:
                     WHERE owner_id=? AND (map='K07' OR npc_key LIKE 'K07/%')''',(owner_id,))]
                 if self._named_placement_version(existing)==1:
                     raise SaveError('서버 시작 전에 NPC 배치 이행이 필요합니다.')
+            if map_id=='L12':
+                existing=[dict(row) for row in db.execute('''SELECT * FROM npc_instances
+                    WHERE owner_id=? AND (map='L12' OR npc_key LIKE 'L12/%')''',(owner_id,))]
+                expected={tuple(row)+(NPC_REVISIONS[row[0]],) for row in NPC_CONFIG if row[1]=='L12'}
+                fields=('npc_key','map','definition_id','x','y','z','display_name','config_revision')
+                if existing and (len(existing)!=len(expected) or
+                        {tuple(row[k] for k in fields) for row in existing}!=expected):
+                    raise SaveError('L12 NPC 배치가 지원하는 제이미 구성과 다릅니다.')
             for key,field,definition,x,y,z,name in NPC_CONFIG:
                 if field!=map_id: continue
                 if db.execute('SELECT 1 FROM npc_instances WHERE owner_id=? AND npc_key=?',
@@ -948,9 +970,10 @@ class CharacterStore:
                            (owner_id,request_key)).fetchone()
             return dict(row) if row else None
 
-    def buy_potion(self,owner_id,revision,request_key,quantity,target_wire_id,stock_wire_id,npc_wire_id):
+    def buy_potion(self,owner_id,revision,request_key,quantity,target_wire_id,stock_wire_id,npc_wire_id,
+                   *,npc_key='K07/pharmacist'):
         if (not isinstance(request_key,str) or len(request_key)>32 or not request_key.isalnum()
-                or type(quantity) is not int or not 1<=quantity<=5):
+                or type(quantity) is not int or not 1<=quantity<=5 or npc_key not in POTION_MERCHANTS):
             raise SaveError('구입 요청이 올바르지 않습니다.')
         with self.connect() as db:
             db.execute('BEGIN IMMEDIATE')
@@ -960,7 +983,7 @@ class CharacterStore:
                 return self._decode_with_items(db,db.execute(
                     'SELECT * FROM characters WHERE id=?',(owner_id,)).fetchone()),None,True
             owner=self._check_revision(db,owner_id,revision)
-            self._check_npc(db,owner,'K07/pharmacist',npc_wire_id)
+            self._check_npc(db,owner,npc_key,npc_wire_id)
             cost=quantity*POTION_BUY_UNIT
             if owner['gold']<cost: raise SaveError('골드가 부족합니다.')
             stacks=db.execute('''SELECT * FROM items WHERE owner_id=? AND definition_id=?
@@ -990,16 +1013,19 @@ class CharacterStore:
                        (cost,owner_id))
             db.execute('''INSERT INTO trade_receipts(request_key,owner_id,npc_key,verb,
                 definition_id,quantity,unit_price,gold_delta,stock_wire_id,input_item_ids,output_item_ids)
-                VALUES(?,?,'K07/pharmacist','buy',?,?,?,?,?,?,?)''',
-                (request_key,owner_id,POTION_ID,quantity,POTION_BUY_UNIT,-cost,stock_wire_id,'[]',
+                VALUES(?,?,?,'buy',?,?,?,?,?,?,?)''',
+                (request_key,owner_id,npc_key,POTION_ID,quantity,POTION_BUY_UNIT,-cost,stock_wire_id,'[]',
                  json.dumps([effect['wire_id']])))
             character=self._decode_with_items(db,db.execute(
                 'SELECT * FROM characters WHERE id=?',(owner_id,)).fetchone())
         return character,effect,False
 
-    def sell_item(self,owner_id,revision,request_key,npc_key,wire_id,expected_quantity,npc_wire_id):
+    def sell_item(self,owner_id,revision,request_key,npc_key,wire_id,expected_quantity,npc_wire_id,
+                  *,native_slot=None):
         if not isinstance(request_key,str) or len(request_key)>32 or not request_key.isalnum():
             raise SaveError('판매 요청이 올바르지 않습니다.')
+        if native_slot is not None and (type(native_slot) is not int or not 0<=native_slot<42):
+            raise SaveError('판매 가방 칸이 올바르지 않습니다.')
         with self.connect() as db:
             db.execute('BEGIN IMMEDIATE')
             prior=db.execute('SELECT 1 FROM trade_receipts WHERE owner_id=? AND request_key=?',
@@ -1013,6 +1039,10 @@ class CharacterStore:
                             (owner_id,wire_id)).fetchone()
             if item is None or item['container'] not in (0,2) or item['quantity']!=expected_quantity:
                 raise SaveError('판매할 아이템이 변경되었습니다.')
+            if native_slot is not None and (npc_key!='K07/food' or
+                    (item['container'],item['slot'],item['definition_id'],item['quantity'],item['color'])!=
+                    (0,native_slot,MEAT_ID,1,0)):
+                raise SaveError('판매창에서 선택한 닭고기와 현재 가방이 다릅니다.')
             if npc_key=='K07/food' and item['definition_id']==MEAT_ID and item['quantity']==1:
                 unit=MEAT_SELL_UNIT
             elif npc_key=='K07/pharmacist' and item['definition_id']==POTION_ID:

@@ -1,9 +1,10 @@
 """H-A-15 isolated class-6 construction, effect attach and local-owner probe.
 
 Runs the preserved x86 image only in Unicorn. No game GUI, network or save access.
-Version 1.0.0; evidence, not a permanent production regression.
+Version 1.5.0; evidence, not a permanent production regression.
 """
 import collections
+import argparse
 import hashlib
 import json
 import struct
@@ -14,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 from native_codec import NativeCodec, OBJ, ARC, BUF
 from unicorn import UC_HOOK_CODE
-from unicorn.x86_const import UC_X86_REG_EIP, UC_X86_REG_ESP, UC_X86_REG_ECX
+from unicorn.x86_const import UC_X86_REG_EIP, UC_X86_REG_ESP, UC_X86_REG_ECX, UC_X86_REG_EAX
 from test_native_protocol import NativeProtocolTests
 from world_protocol import serialize_player, batch, event, parse_action, UNASSIGNED_ID, map_item_id
 
@@ -92,6 +93,10 @@ class SkillCodec(NativeCodec):
         self.actor=self.call(0x4b6f90,OBJ,[6,0])
         assert self.get(self.actor)==0x5101e0
         return self.actor
+
+    def allocate(self,size):
+        # Use NativeCodec's same bounded, isolated operator-new replacement.
+        return self.call(0x4ece6a,OBJ,[size])
 
     def read_into(self,wire):
         self.reading=True
@@ -178,8 +183,455 @@ def prepared(character=None,wire=None):
     c.call(0x43de40,0x58cc88,[c.actor])
     return c,character
 
-def effect_event(identity,kind):
-    return event(identity,kind,struct.pack("<II",ABILITY,identity))
+def effect_event(identity,kind,ability=ABILITY):
+    return event(identity,kind,struct.pack("<II",ability,identity))
+
+
+def medicine_probe(result):
+    """Original Medicine selection, targeted wire, effect and growth boundaries.
+
+    Disinfection executes the native inventory dispatcher and coordinate-to-slot
+    handler. First aid uses injected self hover and a synthetic empty raster.
+    Neither path claims physical mouse picking or actual GUI rendering.
+    """
+    sys.path[:0] = [str(ROOT/'inspection/first-attack-research'),
+                   str(ROOT/'inspection/movement-arrival-research'),
+                   str(ROOT/'inspection/dagger-sword-research')]
+    from probe_native_raster import RasterProbe
+    from probe_dagger_attack import install_path_imports
+    from probe_fireball import install_click_fixture
+    def selection_fixture(ch,ability):
+        codec,ch=prepared(ch)
+        codec.put(OBJ+0xc000+0x1190,OBJ+0xd800);codec.put(OBJ+0xd800,0)
+        codec.put(0x1300000+ability*336+12,OBJ+0xef0c)
+        codec.capture_transport()
+        for address,cleanup,value in ((0x48d950,0,1),(0x475150,12,0)):
+            codec.uc.hook_add(UC_HOOK_CODE,lambda *args,n=cleanup,v=value:codec.ret(n,v),begin=address,end=address)
+        codec.uc.hook_add(UC_HOOK_CODE,lambda *args:codec.uc.reg_write(UC_X86_REG_EIP,0x4a188e),
+                         begin=0x4a1853,end=0x4a1853)
+        return codec,ch
+
+    def target_field(codec,ch):
+        raster=RasterProbe(codec);raster.prepare();install_path_imports(codec)
+        field=raster.raster-0x26c
+        for off,value in ((0x198,8160),(0x19c,8160),(0x1a8,64),
+                          (0x368,0x1b00000),(0x200,0x1b10000),(0x204,7),(0x208,7)):
+            codec.put(field+off,value)
+        codec.put(codec.actor+0x34,field);codec.put(0x58cce4,field)
+        codec.put(0x1b00000+((ch['y']>>7)*64+(ch['x']>>7))*4,codec.actor)
+        return field
+    evidence=json.loads((ROOT/'arcane/data/knowledge-evidence.json').read_text(encoding='utf-8'))
+    table=[row['values'] for row in evidence['experience_table']]
+    result['knowledge_id']=11
+    result['growth_coefficients']=evidence['ability_table_rows'][11]['values']
+    from resource_catalog import read_archive,tokenize
+    rows={r[0]['value']:r for r in tokenize(read_archive((ROOT/'runtime/Arcane.res').read_bytes())['property.inc']['raw']) if r}
+    result['property_rows']=[]
+    for symbol in ('II_MEDICINE_FIND_INFECTEDITEM','II_MEDICINE_DISINFECTION','II_MEDICINE_FIRSTAID'):
+        r=rows[symbol]
+        result['property_rows'].append(dict(symbol=symbol,line=r[0]['line'],
+            **{name:r[i]['value'] for name,i in (
+                ('knowledge',43),('required_level',44),('use_mode',53),
+                ('required_mp',41),('spell_time_raw',40),('time_raw',31),
+                ('item_experience_raw',59),('dest_param',32),('adjustment_raw',34),
+                ('use_effect_raw',57))},sound_fields=[t['value'] for t in r[74:78]]))
+        assert r[57]['value']=='0' and all(t['value']=='' for t in r[74:78])
+    result['input_cases']=[]
+    for ability,required in ((1200,1),(1201,11),(1202,21)):
+        for level in (required-1,required):
+            ch=NativeProtocolTests().character()
+            ch['knowledge_xp']=[table[1][0]]*21
+            ch['knowledge_xp'][11]=table[max(1,level)][0]
+            ch['hp']=32
+            ch['mp']=51
+            food_id=2000777
+            ch['items']=[dict(definition_id=135,color=0,quantity=1,
+                              wire_id=food_id,slot=0,container=0)]
+            c,ch=selection_fixture(ch,ability);p=c.actor
+            row={'ability':ability,'level':level,'required':required}
+            result['input_cases'].append(row)
+            if level==0:
+                # Native full entry promotes level0 to1; this is a synthetic
+                # requirement-rejection boundary, never a saved character.
+                c.put(p+0x4620+11*4,0)
+                row['synthetic_level0']=True
+            before={'hp':int.from_bytes(c.uc.mem_read(p+0x66,2),'little'),
+                    'mp':c.get(p+0x4500),'xp':c.get(p+0x4674+11*4)}
+            row['before']=before
+            c.call(0x4a1760,p,[ability])
+            row['after_k_selected']=c.get(0x5562c4)
+            row['after_k_packets']=[w.hex() for w in c.outbound]
+            if level>=required and ability!=1200:
+                assert c.get(0x5562c4)==ability
+                field=target_field(c,ch)
+                target=food_id if ability==1201 else ch['object_id']
+                if ability==1201:
+                    item=c.get(c.get(p+0x40c8))
+                    assert c.get(item+0x48)==food_id
+                    c.call(0x4c2b00,0x58dd1c,[item])
+                typed,coord=OBJ+0xe100,OBJ+0xe200
+                c.call(0x4b4180,typed);c.call(0x4b44b0,typed,[target])
+                c.call(0x4b4180,coord)
+                c.call(0x4b44c0,coord,[ch['x'],ch['y'],ch['z']])
+                row['target']=target
+                if ability==1202:
+                    handler,cursor=install_click_fixture(c,ch,p,field,ch['x'],row)
+                    row['click_down_return']=c.call(0x4bb590,handler,[0,*cursor])
+                    row['click_up_return']=c.call(0x4bcd30,handler,[0,*cursor])
+                    row['input_path']='native mouse-message handlers with injected self hover'
+                else:
+                    ui=OBJ+0xc000
+                    bag=c.get(p+0x40c8)
+                    before_item=bytes(c.uc.mem_read(item,0xa4))
+                    before_bag=bytes(c.uc.mem_read(bag,42*4))
+                    before_cursors=[c.get(ui+off) for off in (0x12e8,0x12f0,0x1800)]
+                    assert before_cursors==[0,0,0]
+                    # Inventory category12 dispatches to42be70; event194 maps
+                    # coordinates to7-column,33px bag cells at(311,462).
+                    # Execute the native slot lookup and1201 switch branch;
+                    # do not inject typed target arguments into47e040.
+                    row['bag_callback_return']=c.call(0x42e5b0,ui,[312,463,0,0x194,12])
+                    assert bytes(c.uc.mem_read(bag,42*4))==before_bag
+                    assert bytes(c.uc.mem_read(item,0xa4))==before_item
+                    assert [c.get(ui+off) for off in (0x12e8,0x12f0,0x1800)]==before_cursors
+                    row['input_path']='native inventory dispatcher42e5b0 and bag coordinate handler42be70'
+                    row['bag_item_and_cursors_unchanged']=True
+                    row['bag_boundaries']=[]
+                    for slot,scroll,germ in ((6,0,-1),(7,0,492),(13,1,-1),(41,3,492)):
+                        # Each case has a fresh actor: an unanswered original
+                        # action queue is not a fresh target selection.
+                        other=json.loads(json.dumps(ch));other['items'][0]['slot']=slot
+                        b,other=selection_fixture(other,ability);target_field(b,other)
+                        bb=b.get(b.actor+0x40c8);bi=b.get(bb+slot*4)
+                        b.call(0x4c2b00,0x58dd1c,[bi])
+                        b.put(bi+0xa0,germ,2);b.put(ui+0x12c0,scroll)
+                        b.call(0x4a1760,b.actor,[ability])
+                        start=len(b.outbound)
+                        b.call(0x42e5b0,ui,[312,463,0,0x194,12])
+                        assert len(b.outbound)==start, 'empty bag cell sent a request'
+                        assert b.get(b.actor+0x3cac)!=0, 'empty cell cancelled target selection'
+                        x=312+(slot%7)*33;y=463+(slot//7-scroll)*33
+                        before_item=bytes(b.uc.mem_read(bi,0xa4))
+                        before_bag=bytes(b.uc.mem_read(bb,42*4))
+                        selected=[]
+                        def lookup(uc,*args):
+                            selected.append(b.get(uc.reg_read(UC_X86_REG_ESP)+4))
+                        b.uc.hook_add(UC_HOOK_CODE,lookup,begin=0x46d6c0,end=0x46d6c0)
+                        b.call(0x42e5b0,ui,[x,y,0,0x194,12])
+                        wires=[wire for wire in b.outbound[start:] if wire[:4]==struct.pack('<I',0x231)]
+                        assert len(wires)==1, (slot,selected,[w.hex() for w in b.outbound[start:]])
+                        request=parse_action(wires[0])
+                        assert request['args']==[(7,1201),(5,food_id)]
+                        assert bytes(b.uc.mem_read(bb,42*4))==before_bag
+                        assert bytes(b.uc.mem_read(bi,0xa4))==before_item
+                        assert [b.get(ui+off) for off in (0x12e8,0x12f0,0x1800)]==[0,0,0]
+                        row['bag_boundaries'].append(dict(slot=slot,scroll=scroll,germ=germ,
+                            cursor=[x,y],empty_cell_no_request=True,item_unchanged=True,
+                            native_slots=selected,packet=wires[0].hex(),
+                            packets=[w.hex() for w in b.outbound[start:]]))
+            actions=[parse_action(w) for w in c.outbound if w[:4]==struct.pack('<I',0x231)]
+            row['actions']=[{k:a[k] for k in ('kind','args','path')} for a in actions]
+            row['packets']=[w.hex() for w in c.outbound]
+            row['after']={'hp':int.from_bytes(c.uc.mem_read(p+0x66,2),'little'),
+                          'mp':c.get(p+0x4500),'xp':c.get(p+0x4674+11*4)}
+            assert row['after']==before
+            assert len(actions)==int(level>=required)
+            if actions:
+                assert actions[0]['kind']==4 and actions[0]['args'][0]==(7,ability)
+    c,ch=prepared();identity=ch['object_id']
+    c.dispatch(identity,[effect_event(identity,0x1c,1200)])
+    active=c.write_actor()
+    assert c.call(0x47cd20,c.get(c.actor+0x49d0),[1200])!=0
+    fresh,_=prepared(ch,active)
+    assert fresh.write_actor()==active
+    c.dispatch(identity,[effect_event(identity,0x1d,1200)])
+    assert c.call(0x47cd20,c.get(c.actor+0x49d0),[1200])==0
+    result['detection_effect']={'fresh_reload_equal':True,'active_wire':active.hex(),
+                                'remove_verified':True}
+    # The original item draw chooses palette18 only when the player's1200
+    # effect is present AND item+a0 names an IK_GERM definition. Stop at the
+    # palette lookup: executing this branch is not a rendered-pixel check.
+    ch=NativeProtocolTests().character()
+    ch['items']=[dict(definition_id=135,color=0,quantity=1,
+                      wire_id=2000777,slot=0,container=0)]
+    c,ch=prepared(ch);identity=ch['object_id'];p=c.actor
+    install_path_imports(c)
+    item=c.get(c.get(p+0x40c8))
+    c.call(0x4c2b00,0x58dd1c,[item])
+    palette=[]
+    def before_draw(uc,*args):
+        palette.append(uc.reg_read(UC_X86_REG_EAX))
+        # The prologue saved ESI; use the native epilogue rather than treating
+        # this interior instruction as a function entry with a return address.
+        uc.reg_write(UC_X86_REG_EIP,0x46f74a)
+    c.uc.hook_add(UC_HOOK_CODE,before_draw,begin=0x46f70b,end=0x46f70b)
+    def highlight():
+        palette.clear();c.call(0x46f640,item,[0,0,0,0])
+        return list(palette)
+    assert highlight()==[]
+    def infection_update(value):
+        body=struct.pack('<IHi',2000777,3,value)+b'\0'
+        writer=NativeCodec()
+        raw=writer.player({8:2000777,12:(3,2),16:value},strings={20:''},address=0x44d500)
+        assert raw==b'\x28'+body
+        try:
+            c.dispatch(identity,[event(identity,0x28,body)])
+        except Exception:
+            result['item_update_fault']={'pc':hex(c.uc.reg_read(UC_X86_REG_EIP)),
+                'recent':list(c.recent),'wire':body.hex()}
+            raise
+        assert int.from_bytes(c.uc.mem_read(item+0xa0,2),'little',signed=True)==value
+        assert c.get(c.get(p+0x40c8))==item
+        return raw.hex()
+    infected_update=infection_update(492)
+    assert highlight()==[]
+    c.dispatch(identity,[effect_event(identity,0x1c,1200)])
+    assert highlight()==[18]
+    infected=c.write_actor();fresh,_=prepared(ch,infected)
+    assert fresh.write_actor()==infected
+    restored_item=fresh.get(fresh.get(fresh.actor+0x40c8))
+    assert fresh.uc.mem_read(restored_item+0xa0,2)==struct.pack('<H',492)
+    cleaned_update=infection_update(-1)
+    assert highlight()==[]
+    result['infection_display']={'item_definition':135,'infection_definition':492,
+        'item_field':'0xa0 signed WORD','palette_index':18,
+        'clean_hidden':True,'without_detection_hidden':True,'after_clean_hidden':True,
+        'infected_reload_equal':True,'infected_wire':infected.hex(),
+        'infection_event':infected_update,'disinfection_event':cleaned_update,
+        'in_place_update_preserves_item_pointer':True,
+        'render_boundary':'0x46f70b before palette lookup/pixel draw; no GUI'}
+    result['growth_cases']=[]
+    for race in (0,3):
+        for stats in ([15,16,17,18],[1,2,3,4],[90,90,90,80],[99,99,99,52]):
+            ch=NativeProtocolTests().character();ch['appearance'][:4]=stats
+            ch['appearance'][10]=race
+            c,ch=prepared(ch);identity=ch['object_id'];points=base_points(c)
+            expected,levels=cat_growth_model(points,coefficients=[2,4,3,1],dominant=1)
+            c.dispatch(identity,[event(identity,0x59,struct.pack('<BI',11,table[2][0]))])
+            after=base_points(c)
+            assert after==expected
+            assert [c.get(c.actor+o) for o in (0x45f8,0x45fc,0x4600,0x4604)]==levels
+            c.dispatch(identity,[event(identity,0x59,struct.pack('<BI',11,table[2][0]))])
+            assert base_points(c)==after
+            result['growth_cases'].append({'race':race,'initial_stats':stats,
+                'before_points':points,'after_points':after,'after_levels':levels,
+                'duplicate_xp_no_growth':True})
+        cap=100 if race==3 else 50
+        ch=NativeProtocolTests().character();ch['appearance'][10]=race
+        ch['knowledge_xp']=[table[1][0]]*21;ch['knowledge_xp'][11]=table[cap][0]
+        c,ch=prepared(ch);identity=ch['object_id']
+        assert c.get(c.actor+0x4620+11*4)==cap
+        before=base_points(c)
+        c.dispatch(identity,[event(identity,0x59,struct.pack('<BI',11,table[cap][0]))])
+        assert base_points(c)==before
+        result['growth_cases'].append({'race':race,'cap':cap,'cap_experience':table[cap][0],
+                                      'duplicate_cap_no_growth':True})
+    c,ch=prepared();identity=ch['object_id']
+    c.dispatch(identity,[event(identity,0x19,struct.pack('<Bh',35,42))])
+    assert int.from_bytes(c.uc.mem_read(c.actor+0x66,2),'little')==42
+    result['health_response']={'event':25,'parameter':35,'absolute_hp':42}
+
+
+def nutrition_probe(result):
+    """Original food input, PP arithmetic and disease representation boundaries."""
+    from resource_catalog import read_archive, tokenize
+    archive=read_archive((ROOT/'runtime/Arcane.res').read_bytes())
+    rows={r[0]['value']:r for r in tokenize(archive['property.inc']['raw']) if r}
+    symbols=('II_FOOD_CHICKENMEAT','II_GERM_FOODPOISONGERM',
+             'II_MEDI_FOODPOISONMEDICINE','II_MEDICINE_CURE_DISEASE',
+             'II_MEDICINE_CURE_POISON')
+    result['properties']={symbol:dict(line=rows[symbol][0]['line'],
+        fields={str(i):t['value'] for i,t in enumerate(rows[symbol])}) for symbol in symbols}
+    result['food_inputs']=[]
+    sys.path[:0]=[str(ROOT/'inspection/movement-arrival-research'),
+                 str(ROOT/'inspection/dagger-sword-research')]
+    from probe_native_raster import RasterProbe
+    from probe_dagger_attack import install_path_imports
+    for slot,scroll,germ in ((0,0,-1),(6,0,492),(13,1,-1),(41,3,492)):
+        ch=NativeProtocolTests().character();oid=2000777
+        ch['items']=[dict(wire_id=oid,definition_id=135,quantity=1,container=0,slot=slot)]
+        c,ch=prepared(ch);p=c.actor;ui=OBJ+0xc000
+        raster=RasterProbe(c);raster.prepare();install_path_imports(c)
+        field=raster.raster-0x26c
+        for off,value in ((0x198,8160),(0x19c,8160),(0x1a8,64),
+                          (0x368,0x1b00000),(0x200,0x1b10000),(0x204,7),(0x208,7)):
+            c.put(field+off,value)
+        c.put(p+0x34,field);c.put(0x58cce4,field)
+        c.put(0x1b00000+((ch['y']>>7)*64+(ch['x']>>7))*4,p)
+        c.put(0x583d14,OBJ+0xe800);c.put(OBJ+0xe818,1)
+        c.put(ui+0x12c0,scroll)
+        c.put(0x1300000+135*336+12,OBJ+0xef0c)
+        bag=c.get(p+0x40c8);item=c.get(bag+4*slot)
+        c.call(0x4c2b00,0x58dd1c,[item]);c.put(item+0xa0,germ,2)
+        c.capture_transport()
+        before=bytes(c.uc.mem_read(item,0xa4));pp=c.get(p+0x44fc)
+        c.call(0x42e5b0,ui,[312+(slot%7)*33,463+(slot//7-scroll)*33,0,0x195,12])
+        actions=[parse_action(w) for w in c.outbound if w[:4]==struct.pack('<I',0x231)]
+        for action in actions:
+            action.pop('body',None)
+        row=dict(slot=slot,scroll=scroll,germ=germ,actions=actions,
+                 packets=[w.hex() for w in c.outbound],pp_before=pp,pp_after=c.get(p+0x44fc),
+                 item_unchanged=before==bytes(c.uc.mem_read(item,0xa4)))
+        result['food_inputs'].append(row)
+        assert len(actions)==1 and actions[0]['kind']==4 and actions[0]['args']==[(5,oid)],row
+        assert row['item_unchanged'] and row['pp_before']==row['pp_after']
+        # Consume only after a server response; clear synthetic held references
+        # before original deletion, retaining real registry/container handlers.
+        c.put(ui+0x11a8,OBJ+0xe000);c.put(OBJ+0xe000,1)
+        for off in (0x12e8,0x12f0,0x1800):c.put(ui+off,item)
+        c.put(item+0x46,c.uc.mem_read(item+0x46,1)[0]|4,1)
+        for addr,cleanup in ((0x430df0,8),(0x4030c0,4),(0x46f800,0),(0x449fb0,4)):
+            c.uc.hook_add(UC_HOOK_CODE,lambda *args,n=cleanup:c.ret(n),begin=addr,end=addr)
+        c.put(p+0x44fc,0);hp=bytes(c.uc.mem_read(p+0x66,2));mp=c.get(p+0x4500)
+        identity=ch['object_id']
+        c.dispatch(identity,[event(identity,0x20,struct.pack('<5I',UNASSIGNED_ID,UNASSIGNED_ID,135,1,identity)),
+                             event(identity,0x22,struct.pack('<I',oid)),
+                             event(identity,0x19,struct.pack('<Bh',37,28))])
+        assert c.get(bag+4*slot)==0 and c.call(0x4cca00,0x58cd28,[oid])==0
+        assert [c.get(ui+off) for off in (0x12e8,0x12f0,0x1800)]==[0,0,0]
+        assert c.get(p+0x44fc)==28 and bytes(c.uc.mem_read(p+0x66,2))==hp and c.get(p+0x4500)==mp
+        row['consumed_response']={'pp':28,'hp_mp_unchanged':True,'item_removed':True,'cursors_cleared':True}
+    c,ch=prepared();p=c.actor;identity=ch['object_id']
+    result['pp']={'maximum':c.call(0x482b00,p),'strength':c.call(0x4831a0,p),
+                  'dexterity':c.call(0x483210,p),'updates':[]}
+    for value in (0,1,28,32767,-1):
+        c.dispatch(identity,[event(identity,0x19,struct.pack('<Bh',37,value))])
+        actual=c.get(p+0x44fc)
+        result['pp']['updates'].append(dict(requested=value,actual=actual))
+        assert actual==max(0,min(value,result['pp']['maximum']))
+    c.dispatch(identity,[event(identity,0x19,struct.pack('<Bh',37,17))])
+    d,_=prepared(ch,wire=c.write_actor())
+    result['pp']['reloaded']=d.get(d.actor+0x44fc)
+    assert result['pp']['reloaded']==17
+    # Probe disease state through the original modifier, not BODY_POISONED.
+    c,ch=prepared();p=c.actor;identity=ch['object_id']
+    def disease_state(codec):
+        actor=codec.actor
+        return dict(infection_raw=codec.get(actor+0x4510),
+                    body_raw=codec.get(actor+0x4504),
+                    infection=codec.call(0x483140,actor),
+                    poison=codec.call(0x483130,actor),
+                    body=codec.call(0x483110,actor),
+                    strength=codec.call(0x4831a0,actor),
+                    hp=int.from_bytes(codec.uc.mem_read(actor+0x66,2),'little'))
+    result['disease']={'before':disease_state(c)}
+    c.dispatch(identity,[effect_event(identity,0x1c,492)])
+    result['disease']['attached']=disease_state(c)
+    assert result['disease']['attached']==dict(result['disease']['before'],infection=2,body=64,body_raw=64)
+    d,_=prepared(ch,wire=c.write_actor())
+    result['disease']['reloaded']=disease_state(d)
+    assert result['disease']['reloaded']==result['disease']['attached']
+    for ability in (1200,1270,1272):
+        c.dispatch(identity,[effect_event(identity,0x1c,ability)])
+    result['disease']['coexisting_effect_count']=c.get(c.get(p+0x49d0)+0x18)
+    d,_=prepared(ch,wire=c.write_actor())
+    assert c.call(0x483140,p)==d.call(0x483140,d.actor)==2
+    assert c.get(c.get(p+0x49d0)+0x18)==d.get(d.get(d.actor+0x49d0)+0x18)==4
+    for ability in (1200,1270,1272):
+        c.dispatch(identity,[effect_event(identity,0x1d,ability)])
+    c.dispatch(identity,[effect_event(identity,0x1d,492)])
+    result['disease']['removed']=disease_state(c)
+    assert result['disease']['removed']==result['disease']['before']
+
+
+def food_cure_probe(result):
+    """Original medicine174 creation, bag use, full write and cure cleanup."""
+    sys.path[:0]=[str(ROOT/'inspection/movement-arrival-research'),str(ROOT/'inspection/dagger-sword-research')]
+    from probe_native_raster import RasterProbe
+    from probe_dagger_attack import install_path_imports
+    result['cases']=[]
+    for destination in (0,2):
+        ch=NativeProtocolTests().character();ch['items']=[]
+        c,ch=prepared(ch);p=c.actor;owner=ch['object_id'];ui=OBJ+0xc000;oid=100000174
+        raster=RasterProbe(c);raster.prepare();install_path_imports(c);field=raster.raster-0x26c
+        for off,value in ((0x198,8160),(0x19c,8160),(0x1a8,64),(0x368,0x1b00000),(0x200,0x1b10000),(0x204,7),(0x208,7)):
+            c.put(field+off,value)
+        c.put(p+0x34,field);c.put(0x58cce4,field)
+        c.put(0x1b00000+((ch['y']>>7)*64+(ch['x']>>7))*4,p)
+        c.put(0x583d14,OBJ+0xe800);c.put(OBJ+0xe818,1)
+        c.put(0x1300000+174*336+12,OBJ+0xef0c)
+        for addr,cleanup in ((0x430df0,8),(0x4030c0,4),(0x46f800,0),(0x449fb0,4),(0x41a7f0,0),(0x489e60,8),(0x468ad0,0)):
+            c.uc.hook_add(UC_HOOK_CODE,lambda *args,n=cleanup:c.ret(n),begin=addr,end=addr)
+        c.dispatch(owner,[event(owner,0x21,struct.pack('<6I',UNASSIGNED_ID,oid,174,2,owner,0))])
+        bag=c.get(p+0x40c8);item=c.get(bag)
+        word=lambda address:int.from_bytes(c.uc.mem_read(address,2),'little')
+        assert item and c.get(item+0x48)==oid and word(item+0x22)==174
+        c.dispatch(owner,[effect_event(owner,0x1c,492)])
+        c.put(p+0x44fc,17)
+        before=dict(pp=c.get(p+0x44fc),mp=c.get(p+0x4500),hp=word(p+0x66),quantity=word(item+0x9c),infection=c.call(0x483140,p))
+        assert before['infection']==2
+        c.capture_transport();c.call(0x42e5b0,ui,[312,463,0,0x195,12])
+        actions=[parse_action(w) for w in c.outbound if w[:4]==struct.pack('<I',0x231)]
+        for a in actions:a.pop('body',None)
+        assert len(actions)==1 and actions[0]['args']==[(5,oid)] and actions[0]['kind']==4
+        assert word(item+0x9c)==2 and c.call(0x483140,p)==2
+        if destination==2:
+            c.dispatch(owner,[event(owner,0x20,struct.pack('<5I',oid,oid,174,2,owner)),event(owner,0x0e,struct.pack('<IIBBBB',oid,UNASSIGNED_ID,0,2,20,1))])
+        full=c.write_actor();d,_=prepared(ch,full)
+        assert d.write_actor()==full and d.call(0x483140,d.actor)==2
+        array=bag if destination==0 else c.get(p+0x4298);slot=0 if destination==0 else 20
+        assert c.get(array+slot*4)==item
+        cancel=event(owner,0x20,struct.pack('<5I',UNASSIGNED_ID,UNASSIGNED_ID,174,2,owner))
+        c.dispatch(owner,[cancel,event(owner,0x39,struct.pack('<II',oid,1)),effect_event(owner,0x1d,492)])
+        assert word(item+0x9c)==1 and c.call(0x483140,p)==0 and c.call(0x483110,p)==0
+        c.dispatch(owner,[effect_event(owner,0x1c,492)])
+        for off in (0x12e8,0x12f0,0x1800):c.put(ui+off,item)
+        c.dispatch(owner,[cancel,event(owner,0x22,struct.pack('<I',oid)),effect_event(owner,0x1d,492)])
+        assert c.get(array+slot*4)==0 and c.call(0x4cca00,0x58cd28,[oid])==0
+        assert [c.get(ui+off) for off in (0x12e8,0x12f0,0x1800)]==[0,0,0]
+        after=dict(pp=c.get(p+0x44fc),mp=c.get(p+0x4500),hp=word(p+0x66),infection=c.call(0x483140,p))
+        assert after=={k:v for k,v in dict(before,infection=0).items() if k!='quantity'}
+        result['cases'].append(dict(container=destination,slot=slot,actions=actions,before=before,after=after,full_hex=full.hex(),cursors_cleared=True))
+
+
+def wolf_probe():
+    """Original Soul Wolf input, modifiers, coexistence and fresh actor reload."""
+    wolf=1272
+    c,ch=prepared(); identity=ch['object_id']; p=c.actor
+    def snap(codec):
+        return dict(codec.numeric_state(),strength=codec.call(0x4831a0,codec.actor))
+    before=snap(c)
+    c.dispatch(identity,[effect_event(identity,0x1c,wolf)])
+    active=snap(c)
+    assert active['strength']==before['strength']+10
+    assert active['dex']==before['dex']
+    wolf_wire=c.write_actor()
+    assert wolf_wire[309:321]==struct.pack('<III',1,wolf,0)
+    fresh,_=prepared(ch,wolf_wire)
+    assert fresh.write_actor()==wolf_wire and snap(fresh)['strength']==active['strength']
+    c.dispatch(identity,[effect_event(identity,0x1c)])
+    both=snap(c)
+    assert both['strength']==active['strength'] and both['dex']==before['dex']+5
+    assert both['effect_count']==2
+    both_wire=c.write_actor()
+    restored,_=prepared(ch,both_wire)
+    assert restored.write_actor()==both_wire
+    assert (snap(restored)['strength'],snap(restored)['dex'])==(both['strength'],both['dex'])
+    c.dispatch(identity,[effect_event(identity,0x1d,wolf)])
+    cat=snap(c)
+    assert cat['strength']==before['strength'] and cat['dex']==both['dex']
+    c.dispatch(identity,[effect_event(identity,0x1d)])
+    assert snap(c)['strength']==before['strength'] and snap(c)['dex']==before['dex']
+    # Native K selection, action queue, requirement checks and online sender.
+    c.put(OBJ+0xc000+0x1190,OBJ+0xd800);c.put(OBJ+0xd800,0)
+    c.put(0x1300000+wolf*336+12,OBJ+0xef0c)
+    c.capture_transport()
+    for addr,cleanup,value in ((0x48d950,0,1),(0x475150,12,0)):
+        c.uc.hook_add(UC_HOOK_CODE,lambda *args,n=cleanup,v=value:c.ret(n,v),begin=addr,end=addr)
+    c.put(p+0x4620+14*4,21)
+    c.put(p+0x4500,51)
+    c.call(0x4a1760,p,[wolf])
+    actions=[w for w in c.outbound if w[:4]==struct.pack('<I',0x231)]
+    assert len(actions)==1
+    parsed=parse_action(actions[0])
+    assert (parsed['kind'],parsed['args'],parsed['path'])==(4,[(7,wolf)],[])
+    assert c.get(p+0x4500)==51
+    return {'ability':wolf,'before':before,'active':active,'coexistence':both,
+            'cat_after_wolf_removal':cat,'fresh_reload_equal':True,
+            'both_reload_equal':True,'wolf_wire':wolf_wire.hex(),
+            'both_wire':both_wire.hex(),'request':actions[0].hex(),
+            'request_args':parsed['args'],'mp_after_request':51,
+            'scope':'Isolated original x86. UI cooldown/animation assets and socket capture are boundaries; no game GUI.'}
 
 def population_probe():
     character=NativeProtocolTests().character()
@@ -248,17 +700,17 @@ def local_owner_probe():
 def base_points(codec):
     return list(struct.unpack("<4f",codec.uc.mem_read(codec.actor+0x4524,16)))
 
-def cat_growth_model(points):
+def cat_growth_model(points,coefficients=(1,0,4,5),dominant=3):
     # Independent bounded model of 481581 + four stat setters + 480b80.
-    # Only Soul14 coefficients are supported by this evidence script.
+    # Defaults retain Soul14; Medicine11 supplies its separately recovered row.
     STATS=[row["values"] for row in json.loads((ROOT/"arcane/data/knowledge-evidence.json").read_text(encoding="utf-8"))["experience_table"]]
     import bisect
     thresholds=[row[1] for row in STATS]
     points=list(points)
     levels=[bisect.bisect_right(thresholds,int(x))-1 for x in points]
-    changes=[3] if sum(levels)>=350 else range(4)
+    changes=[dominant] if sum(levels)>=350 else range(4)
     for index in changes:
-        points[index]=min(thresholds[100],points[index]+[1,0,4,5][index])
+        points[index]=min(thresholds[100],points[index]+coefficients[index])
         levels[index]=max(5,min(100,bisect.bisect_right(thresholds,int(points[index]))-1))
         if points[index]<thresholds[5]:points[index]=thresholds[5]
         reduced=set()
@@ -405,14 +857,73 @@ def held_expiry_probe():
     return {"states":states,"edges":dict(c.edges),"cancel_429420_executed":True}
 
 def main():
-    result={"version":"1.0.0",
+    parser=argparse.ArgumentParser(description=__doc__)
+    modes=parser.add_mutually_exclusive_group()
+    modes.add_argument('--wolf',action='store_true')
+    modes.add_argument('--medicine',action='store_true')
+    modes.add_argument('--nutrition',action='store_true')
+    modes.add_argument('--food-cure',action='store_true')
+    parser.add_argument('--output',type=Path)
+    args=parser.parse_args()
+    if args.output is not None and args.output.exists():
+        parser.error('--output must be a new file')
+    if args.medicine or args.nutrition or args.food_cure:
+        mode='food-cure' if args.food_cure else 'nutrition' if args.nutrition else 'medicine'
+        if args.output is None:
+            parser.error('--'+mode+' requires a new --output file')
+        result={'version':'1.5.0','gui_started':False,mode:{},
+                'source_sha256':{str(p):hashlib.sha256((ROOT/p).read_bytes()).hexdigest()
+                    for p in ('runtime/Arcane.res','runtime/client/help.inc',
+                              'inspection/items.bin','inspection/stats.bin','inspection/creatures.bin',
+                              'inspection/extracted/Program_Executable_Files/Main.exe',
+                              'inspection/astra-first-skill/probe_skill_integration.py',
+                              'inspection/first-attack-research/probe_fireball.py',
+                              'inspection/dagger-sword-research/probe_dagger_attack.py',
+                              'inspection/movement-arrival-research/probe_native_raster.py',
+                              'tools/native_codec.py','tools/resource_catalog.py',
+                              'arcane/data/knowledge-evidence.json','arcane/world_protocol.py',
+                              'tests/test_native_protocol.py')}}
+        if args.nutrition:
+            for name in ('inspection/official-archive/guide_potions.asp.html.txt',
+                         'inspection/official-archive/faq-category-1.html'):
+                result['source_sha256'][name]=hashlib.sha256((ROOT/name).read_bytes()).hexdigest()
+        try:
+            (food_cure_probe if args.food_cure else nutrition_probe if args.nutrition else medicine_probe)(result[mode])
+            result['passed']=True
+        except Exception as exc:
+            import traceback
+            result['passed']=False
+            result['error']=repr(exc)
+            result['traceback']=traceback.format_exc()
+        args.output.parent.mkdir(parents=True,exist_ok=True)
+        args.output.write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
+        print(args.output)
+        if not result['passed']:
+            print(result['traceback'])
+            raise SystemExit(1)
+        print('PASS: '+mode+' native input, numeric contracts and reload.')
+        return
+    if args.wolf:
+        if args.output is None or args.output.exists():
+            parser.error('--wolf requires a new --output file')
+        result={'version':'1.5.0','wolf':wolf_probe(),'gui_started':False,
+                'source_sha256':{str(p):hashlib.sha256((ROOT/p).read_bytes()).hexdigest()
+                  for p in ('runtime/Arcane.res','inspection/items.bin',
+                            'inspection/extracted/Program_Executable_Files/Main.exe',
+                            'inspection/astra-first-skill/probe_skill_integration.py')}}
+        args.output.parent.mkdir(parents=True,exist_ok=True)
+        args.output.write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
+        print('PASS: Wolf input, STR+10, Cat coexistence/removal, and fresh actor serialization.')
+        print(args.output)
+        return
+    result={"version":"1.5.0",
             "population":population_probe(),"local_owner":local_owner_probe(),
             "maximum_mp":maximum_mp_probe(),"k_to_sender":k_probe(),
             "held_expiry":held_expiry_probe(),"growth":growth_probe(),
             "source_sha256":{path:hashlib.sha256((ROOT/path).read_bytes()).hexdigest() for path in (
                 "inspection/extracted/Program_Executable_Files/Main.exe","inspection/items.bin",
                 "inspection/stats.bin","inspection/creatures.bin","tools/native_codec.py",
-                "tools/world_protocol.py","tools/test_native_protocol.py","tools/data/knowledge-evidence.json","runtime/Arcane.res")},
+                "arcane/world_protocol.py","tests/test_native_protocol.py","arcane/data/knowledge-evidence.json","runtime/Arcane.res")},
             "boundaries":["Original C++ bump allocator, CRT time/localtime, timeGetTime and bounded lstrlenA.",
                 "Original numerical effect, stat recomputation, item initialization, registry and event handlers execute.",
                 "NativeCodec CString archive storage, actor art and weapon-selection47c590 boundary remain; supported inventory contains no weapon. Original483320 sum and483950 reputation selector execute.",
@@ -420,7 +931,8 @@ def main():
                 "K probe adds UI cooldown48d950/animation475150 and in-memory archive/socket boundaries.",
                 "Factory, full reader and world attach are called in native order, not an entire event2 map dispatcher.",
                 "No production DB/service/TCP implementation or GUI display acceptance is claimed."]}
-    out=Path(__file__).with_name("integration-result.json")
+    out=args.output or Path(__file__).with_name("integration-result.json")
+    out.parent.mkdir(parents=True,exist_ok=True)
     out.write_text(json.dumps(result,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
     print("PASS: construction/full/attach parity, local-owner effects/resources, 14 MP cases, online K sender, held expiry, base-progress growth/caps/roundtrip.")
     print(str(out))

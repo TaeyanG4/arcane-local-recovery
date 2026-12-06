@@ -1,4 +1,4 @@
-"""Exact-byte local shop bridge for the audited x86 runtime copy.
+"""Version 1.2.0: accept the native undyed palette for dual-potion stock.
 
 SHOP is a local server/runtime extension.  The original price renderer,
 global SumGold, stock reader and other inventory paths remain native.
@@ -16,7 +16,7 @@ CODE_RAW=0x16B000
 STATE_RAW=0x16C000
 SECTION_SIZE=0x1000
 SECTION_HEADER=0x290+80
-SHOP_SHA256='7cd88b6629343d539c3aab874c0f085accf00418cb4a5a0ef4519c525f7543ad'
+SHOP_SHA256='cdf25994d475f68b8c347d2865c13c038dadf64597fd31754b7c774377012b0c'
 
 SESSION=0
 SOCKET=4
@@ -35,6 +35,11 @@ NPC=52
 STOCK=56
 MAXIMUM=60
 PENDING_NPC=64
+# Added only by the separately fingerprinted SHOP v3 extension. The v1 image
+# and its generated code stay byte-identical when dual=False.
+DUAL_MODE=68
+MAGIC_STOCK=72
+MAGIC_MAXIMUM=76
 
 SITES=(
     (0x433CA3,bytes.fromhex('8b400689410c'),'bind'),
@@ -68,8 +73,8 @@ def _field_u31(a,offset,reject):
     a.emit('3d ff ff ff 7f');a.branch('0f 83',reject)
 
 
-def shop_code():
-    a=X86(CODE_VA)
+def shop_code(*, base=CODE_VA, dual=False):
+    a=X86(base)
     # Preserve the original %D load/store and its incoming register/flag ABI.
     a.label('bind')
     a.emit('9c 60 8b 5e 04 85 db');a.branch('0f 84','bind_fault')
@@ -102,10 +107,10 @@ def shop_code():
     a.branch('0f 87',0x4366FD)
     a.branch('e9',0x4360A6)
     a.label('record')
-    a.emit('9c 60 89 c6 29 c2 83 fa 30')
+    a.emit('9c 60 89 c6 29 c2 83 fa '+('3c' if dual else '30'))
     a.branch('0f 85','fault')
     a.emit('8d 76 fc')  # esi = start of the 52-byte record
-    a.emit('66 83 7e 04 01');a.branch('0f 85','fault')
+    a.emit('66 83 7e 04 '+('03' if dual else '01'));a.branch('0f 85','fault')
     _state(a,'a1',SESSION)
     a.emit('85 c0');a.branch('0f 84','fault')
     a.emit('39 46 08');a.branch('0f 85','foreign')
@@ -139,10 +144,18 @@ def shop_code():
     a.emit('80 7e 07 00');a.branch('0f 84','wallet')
     a.emit('80 7e 07 01');a.branch('0f 85','fault')
     for off in (28,32,36):_field_u31(a,off,'fault')
+    if dual:
+        _field_u31(a,52,'fault')
+        a.emit('8b 46 34 3b 46 24');a.branch('0f 84','fault')
+        a.emit('83 7e 38 23');a.branch('0f 85','fault')
+        a.emit('83 7e 3c 05');a.branch('0f 87','fault')
     a.emit('83 7e 28 02');a.branch('0f 85','fault')
     a.emit('83 7e 2c 19');a.branch('0f 85','fault')
-    a.emit('8b 46 30 85 c0');a.branch('0f 84','fault')
+    a.emit('8b 46 30 85 c0')
+    if not dual:a.branch('0f 84','fault')
     a.emit('83 f8 05');a.branch('0f 87','fault')
+    if dual:
+        a.emit('0b 46 3c');a.branch('0f 84','fault')
     a.emit('8b 46 1c');_state(a,'3b 05',HIGH_EPOCH)
     a.branch('0f 82','foreign');a.branch('0f 84','quote_same')
     _cmp(a,PHASE,1);a.branch('0f 85','fault')
@@ -153,11 +166,19 @@ def shop_code():
     a.emit('8b 46 20');_state(a,'a3',NPC)
     a.emit('8b 46 24');_state(a,'a3',STOCK)
     a.emit('8b 46 30');_state(a,'a3',MAXIMUM)
+    if dual:
+        a.emit('8b 46 34');_state(a,'a3',MAGIC_STOCK)
+        a.emit('8b 46 3c');_state(a,'a3',MAGIC_MAXIMUM)
     _set(a,PHASE,2)
     a.branch('e9','finish')
     a.label('quote_same')
     _cmp(a,PHASE,2);a.branch('0f 82','foreign')
     _cmp(a,PHASE,3);a.branch('0f 87','fault')
+    if dual:
+        _cmp(a,DUAL_MODE,3);a.branch('0f 85','fault')
+        for rec,off in ((52,MAGIC_STOCK),(60,MAGIC_MAXIMUM)):
+            a.emit('8b 46');a.emit(f'{rec:02x}')
+            _state(a,'3b 05',off);a.branch('0f 85','fault')
     for rec,off in ((28,QUOTE_EPOCH),(32,NPC),(36,STOCK),(48,MAXIMUM),
                     (16,REV_LO),(20,REV_HI)):
         a.emit('8b 46');a.emit(f'{rec:02x}')
@@ -165,6 +186,7 @@ def shop_code():
     a.branch('e9','finish')  # duplicate cannot reset SENT to ISSUED
 
     a.label('wallet')
+    if dual:a.branch('e9','fault')  # wallet-only updates keep the v1 format
     for off in (28,32,36,40,44,48):
         a.emit('83 7e');a.emit(f'{off:02x} 00')
         a.branch('0f 85','fault')
@@ -175,6 +197,11 @@ def shop_code():
     a.label('close')
     a.emit('80 7e 07 00');a.branch('0f 85','fault')
     for off in (28,32,36):_field_u31(a,off,'fault')
+    if dual:
+        _field_u31(a,52,'fault')
+        a.emit('8b 46 34 3b 46 24');a.branch('0f 84','fault')
+        for off in (56,60):
+            a.emit(f'83 7e {off:02x} 00');a.branch('0f 85','fault')
     a.emit('83 7e 28 02');a.branch('0f 85','fault')
     a.emit('83 7e 2c 00');a.branch('0f 85','fault')
     a.emit('83 7e 30 00');a.branch('0f 85','fault')
@@ -182,6 +209,9 @@ def shop_code():
     a.branch('0f 82','foreign');a.branch('0f 87','close_future')
     _cmp(a,PHASE,2);a.branch('0f 82','foreign')
     _cmp(a,PHASE,3);a.branch('0f 87','fault')
+    if dual:
+        _cmp(a,DUAL_MODE,3);a.branch('0f 85','fault')
+        a.emit('8b 46 34');_state(a,'3b 05',MAGIC_STOCK);a.branch('0f 85','fault')
     for rec,off in ((28,QUOTE_EPOCH),(32,NPC),(36,STOCK)):
         a.emit('8b 46');a.emit(f'{rec:02x}')
         _state(a,'3b 05',off);a.branch('0f 85','fault')
@@ -258,24 +288,50 @@ def shop_code():
     _cmp(a,PHASE,2);a.branch('0f 85','confirm_reject')
     a.emit('8b 5c 24 28 85 db');a.branch('0f 84','confirm_reject')
     a.emit('8b 7c 24 34 85 ff');a.branch('0f 84','confirm_reject')
-    a.emit('81 7c 24 2c bf 00 00 00');a.branch('0f 85','confirm_reject')
+    if dual:
+        _cmp(a,DUAL_MODE,3);a.branch('0f 85','confirm_reject')
+        a.emit('81 7c 24 2c bf 00 00 00');a.branch('0f 84','confirm_health')
+        a.emit('81 7c 24 2c c1 00 00 00');a.branch('0f 85','confirm_reject')
+        a.emit('66 81 7b 22 c1 00');a.branch('0f 85','confirm_reject')
+        a.emit('8b 44 24 30 85 c0');a.branch('0f 84','confirm_reject')
+        _state(a,'3b 05',MAGIC_MAXIMUM);a.branch('0f 87','confirm_reject')
+        a.emit('8b 53 48');_state(a,'3b 15',MAGIC_STOCK);a.branch('0f 85','confirm_reject')
+        a.emit('bd 23 00 00 00 be 04 00 00 00')  # EBP price, ESI slot-byte offset
+        a.branch('e9','confirm_selected')
+        a.label('confirm_health')
+    else:
+        a.emit('81 7c 24 2c bf 00 00 00');a.branch('0f 85','confirm_reject')
     a.emit('8b 44 24 30 85 c0');a.branch('0f 84','confirm_reject')
     _state(a,'3b 05',MAXIMUM);a.branch('0f 87','confirm_reject')
     a.emit('66 81 7b 22 bf 00');a.branch('0f 85','confirm_reject')
+    if dual:
+        a.emit('8b 53 48');_state(a,'3b 15',STOCK);a.branch('0f 85','confirm_reject')
+        a.emit('bd 19 00 00 00 31 f6')
+        a.label('confirm_selected')
     a.emit('66 3b 83 9c 00 00 00');a.branch('0f 87','confirm_reject')
-    a.emit('80 bb 9e 00 00 00 00');a.branch('0f 85','confirm_reject')
-    a.emit('8b 43 48');_state(a,'3b 05',STOCK)
-    a.branch('0f 85','confirm_reject')
+    a.emit('80 bb 9e 00 00 00 00')
+    if dual:
+        a.branch('0f 84','confirm_palette_ok')
+        a.emit('80 bb 9e 00 00 00 ff');a.branch('0f 85','confirm_reject')
+        a.label('confirm_palette_ok')
+    else:
+        a.branch('0f 85','confirm_reject')
+    if not dual:
+        a.emit('8b 43 48');_state(a,'3b 05',STOCK)
+        a.branch('0f 85','confirm_reject')
     a.emit('8b 47 48');_state(a,'3b 05',NPC)
     a.branch('0f 85','confirm_reject')
     a.emit('8b 97 c8 40 00 00 85 d2');a.branch('0f 84','confirm_reject')
-    a.emit('39 1a');a.branch('0f 85','confirm_reject')
+    a.emit('39 1c 32' if dual else '39 1a');a.branch('0f 85','confirm_reject')
     a.emit('8d 97 48 40 00 00 39 93 98 00 00 00')
     a.branch('0f 85','confirm_reject')
     _abs(a,'8b 15',0x58CC84)
     a.emit('85 d2');a.branch('0f 84','confirm_reject')
     a.emit('39 ba e4 12 00 00');a.branch('0f 85','confirm_reject')
-    a.emit('83 bf 4c 45 00 00 00');a.branch('0f 85','confirm_reject')
+    # Original price renderer 42fe07 adds a surcharge only for value 5.
+    # Real Kelly has value 3 after native initialization; it still displays
+    # the fixed local price. Keep surcharge merchants conservatively blocked.
+    a.emit('83 bf 4c 45 00 00 05');a.branch('0f 84','confirm_reject')
     a.emit('83 bb d0 00 00 00 00');a.branch('0f 85','confirm_reject')
     _state(a,'8b 15',OWNER_PTR)
     # 0x4c6 is an effect ID, not an offset into the actor. Match the
@@ -283,7 +339,7 @@ def shop_code():
     a.emit('8b 8a d0 49 00 00 85 c9');a.branch('0f 84','confirm_reject')
     a.emit('68 c6 04 00 00');a.branch('e8',0x47CD20)
     a.emit('85 c0');a.branch('0f 85','confirm_reject')
-    a.emit('8b 44 24 30 6b c0 19')
+    a.emit('8b 44 24 30 '+('0f af c5' if dual else '6b c0 19'))
     _state(a,'39 05',GOLD);a.branch('0f 82','confirm_reject')
     _set(a,PHASE,3)  # no second sender, including on a send failure
     a.emit('61 9d');a.branch('e9',0x449AA0)
@@ -300,6 +356,7 @@ def shop_code():
         a.emit('61 9d');a.branch('e9',0x47C760)
 
     a.label('common')
+    if dual:_set(a,DUAL_MODE,3)
     _set(a,SEEN,1);_set(a,VALID,1)
     _state(a,'89 1d',OWNER_PTR);_state(a,'89 3d',FIELD)
     a.emit('8b 46 0c');_state(a,'a3',OWNER_ID)

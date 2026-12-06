@@ -19,7 +19,7 @@ from arcane.world_protocol import ITEMS, character_list, parse_creation
 
 ROOT = Path(__file__).resolve().parents[1]
 LOCK = threading.Lock()
-BUILD = "local-world-v20"
+BUILD = "local-world-v21"
 
 
 def log(message):
@@ -149,6 +149,7 @@ class Handler(socketserver.BaseRequestHandler):
                                      catalog=self.server.catalog,
                                      native_dialogue=self.server.native_dialogue,
                                      native_shop=self.server.native_shop,
+                                     native_sell=self.server.native_sell,
                                      session_id=self.session_id)
                 except TravelError as exc:
                     raise SaveError(str(exc)) from exc
@@ -177,7 +178,7 @@ class Server(socketserver.ThreadingTCPServer):
     allow_reuse_address = False
 
     def __init__(self, port=6100, logger=log, save_path=None, native_dialogue=False,
-                 native_shop=False):
+                 native_shop=False, native_sell=False):
         self.logger = logger
         self.session_ids = itertools.count(1)
         self.stopping = threading.Event()
@@ -185,6 +186,9 @@ class Server(socketserver.ThreadingTCPServer):
         if native_shop and not native_dialogue:
             raise ValueError('native shop requires native dialogue')
         self.native_shop = native_shop
+        if native_sell and not native_shop:
+            raise ValueError('native sell requires native shop')
+        self.native_sell = native_sell
         self.active_lock = threading.Lock()
         self.active_slots = set()
         self.save_lease=None
@@ -225,9 +229,9 @@ class Server(socketserver.ThreadingTCPServer):
 
 
 def create_server(port=6100, logger=log, save_path=None, native_dialogue=False,
-                  native_shop=False):
+                  native_shop=False, native_sell=False):
     server = Server(port, logger, save_path, native_dialogue=native_dialogue,
-                    native_shop=native_shop)
+                    native_shop=native_shop,native_sell=native_sell)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     logger(f"server_started build={BUILD} address=127.0.0.1 port={server.server_address[1]}")
     return server

@@ -20,7 +20,7 @@ CODE_RAW = 0x169000
 STATE_RAW = 0x16A000
 SECTION_SIZE = 0x1000
 SECTION_HEADER = 0x290
-ARRIVAL_SHA256 = '97fdd3ae5e80e9496fdf36dc355c561dc8fabf6e87c5a16130780f95f9f4af22'
+ARRIVAL_SHA256 = '2efacfb5a968bb7b56f75641c9c0f8a8c8f6461f8ad2a5291fc823ada06e8add'
 
 PHASE = 0x00       # 0 idle, 1 active, 2 invalidated by nesting
 PENDING = 0x04
@@ -484,6 +484,39 @@ def apply_arrival_patch(data, patch):
 
 
 def verify_arrival_patch(data, require_fingerprint=False):
+    from arcane.client_vitals_patch import STATE_RAW as VITALS_RAW, SECTION_SIZE as VITALS_SIZE, verify_vitals_patch
+    if len(data) == VITALS_RAW + VITALS_SIZE:
+        verify_vitals_patch(data)
+        return
+    from arcane.client_loot_shop_patch import CODE_RAW as LOOT_RAW, CODE_SIZE as LOOT_SIZE, REGIONAL_SHA256, verify_loot_shop_patch
+    if len(data) == LOOT_RAW + LOOT_SIZE:
+        verify_loot_shop_patch(data,regional=hashlib.sha256(data).hexdigest()==REGIONAL_SHA256)
+        return
+    from arcane.client_arrow_patch import STATE_RAW as ARROW_RAW, SECTION_SIZE as ARROW_SIZE, verify_arrow_patch
+    if len(data) == ARROW_RAW + ARROW_SIZE:
+        verify_arrow_patch(data)
+        return
+    from arcane.client_projectile_patch import STATE_RAW as PROJECTILE_RAW, SECTION_SIZE as PROJECTILE_SIZE, verify_projectile_patch
+    if len(data) == PROJECTILE_RAW + PROJECTILE_SIZE:
+        verify_projectile_patch(data)
+        return
+    from arcane.client_position_patch import STATE_RAW as POSITION_RAW, SECTION_SIZE as POSITION_SIZE, verify_position_patch
+    if len(data) == POSITION_RAW + POSITION_SIZE:
+        verify_position_patch(data)
+        return
+    # The MP extension preserves the arrival bridge but adds a PE section.
+    # Verify and reconstruct its exact accepted base before checking arrival;
+    # accepting only a length or the unchanged wrapper bytes is insufficient.
+    from arcane.client_potion_patch import CODE_RAW as POTION_RAW, CODE_SIZE as POTION_SIZE, verify_potion_patch
+    if len(data) == POTION_RAW + POTION_SIZE:
+        verify_potion_patch(data)
+        return
+    # Sale extends the exact shop image. Its verifier reconstructs and hashes
+    # that base, including every arrival byte; do not relax the PE checks below.
+    if len(data)>STATE_RAW+3*SECTION_SIZE:
+        from arcane.client_sell_patch import verify_sell_patch
+        verify_sell_patch(data)
+        return
     code, labels = arrival_code()
     pe = struct.unpack_from('<I', data, 0x3C)[0]
     optional = pe+24

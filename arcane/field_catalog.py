@@ -97,6 +97,7 @@ class FieldCatalog:
             raise TravelError('지도 파일과 진입점 registry의 ID 목록이 다릅니다.')
         self.fields = {}
         self._edge_entries = None
+        self._portals = None
         for map_id, field in fields.items():
             record = self.entries[map_id]
             coords = (record['x'], record['y'], record['z'])
@@ -177,6 +178,12 @@ class FieldCatalog:
             raise TravelError('!maps 야외 또는 !maps 특수로 확인하세요.')
         return [self.fields[map_id] for map_id in sorted(self.fields)
                 if self.entries[map_id]['category'] == category]
+
+    def portals(self, map_id):
+        if self._portals is None:
+            from arcane.field_portals import load_portals
+            self._portals = load_portals(self)
+        return self._portals[map_id.upper()]
 
     def crossing_point(self, source_id, destination_id, direction, x, y):
         """Opposite edge, retaining the transverse position where terrain allows.

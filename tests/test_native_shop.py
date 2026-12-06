@@ -308,6 +308,12 @@ class NativeShopTcpFailureTests(unittest.TestCase):
                         server.shutdown();server.server_close()
 
     def test_commit_uncertainty_closes_and_reconnect_reads_receipt(self):
+        self.check_commit_uncertainty('K07/pharmacist')
+
+    def test_jamie_commit_uncertainty_and_full_reconnect_over_tcp(self):
+        self.check_commit_uncertainty('L12/jamie')
+
+    def check_commit_uncertainty(self,npc_key):
         with tempfile.TemporaryDirectory() as folder:
             path=Path(folder)/'shop-uncertain.sqlite3'
             store=CharacterStore(path)
@@ -316,14 +322,16 @@ class NativeShopTcpFailureTests(unittest.TestCase):
                 db.execute('UPDATE characters SET gold=500 WHERE id=?',(c['id'],))
                 db.execute('UPDATE items SET quantity=2 WHERE owner_id=? AND definition_id=191',
                            (c['id'],))
-            c=place_for_npc(store,c['id'],'K07/pharmacist')
-            kelly=next(row['wire_id'] for row in store.ensure_npcs(c['id'],'K07')
-                       if row['npc_key']=='K07/pharmacist')
+            if npc_key=='L12/jamie':
+                with store.connect() as db: db.execute("UPDATE characters SET map='L12'")
+            c=place_for_npc(store,c['id'],npc_key)
+            kelly=next(row['wire_id'] for row in store.ensure_npcs(c['id'],c['map'])
+                       if row['npc_key']==npc_key)
             server=create_server(port=0,logger=lambda _:None,save_path=path,
                                  native_dialogue=True,native_shop=True)
             actual_buy=server.store.buy_potion
-            def uncertain(*args):
-                actual_buy(*args)
+            def uncertain(*args,**kwargs):
+                actual_buy(*args,**kwargs)
                 raise sqlite3.OperationalError('injected unknown commit outcome')
             server.store.buy_potion=uncertain
             sock=None
@@ -353,6 +361,7 @@ class NativeShopTcpFailureTests(unittest.TestCase):
                                   if item['definition_id']==191),3)
             with store.connect() as db:
                 self.assertEqual(db.execute('SELECT COUNT(*) FROM trade_receipts').fetchone()[0],1)
+                self.assertEqual(db.execute('SELECT npc_key FROM trade_receipts').fetchone()[0],npc_key)
             server=create_server(port=0,logger=lambda _:None,save_path=path,
                                  native_dialogue=True,native_shop=True)
             sock=None

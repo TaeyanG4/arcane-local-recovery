@@ -9,6 +9,9 @@
 !/CHANGELOG.md
 !/requirements-dev.txt
 !/pyproject.toml
+!/.cargo/
+/.cargo/*
+!/.cargo/config.toml
 !/Start_Arcane.cmd
 !/화면설정.cmd
 !/.github/
@@ -60,14 +63,21 @@
 !/inspection/movement-arrival-research/probe_native_raster.py
 !/inspection/field-research/probe_entry_candidates.py
 !/inspection/field-research/probe_objects.py
+!/inspection/field-research/build_entry_registry.py
 !/inspection/field-research/entry-probe-batch06.json
 !/inspection/shop-protocol-research/shop_refresh_probe.py
 !/inspection/shop-protocol-research/shop_control_probe.py
 !/inspection/shop-protocol-research/shop_coin_probe.py
 !/inspection/combat-research/probe_native_combat.py
+!/inspection/dagger-sword-research/
+/inspection/dagger-sword-research/*
+!/inspection/dagger-sword-research/probe_dagger_equipment.py
+!/inspection/dagger-sword-research/probe_dagger_skill.py
+!/inspection/dagger-sword-research/probe_dagger_attack.py
 
 # Generated files, credentials and user state never belong in Git.
 **/__pycache__/
+**/target/
 *.py[cod]
 .env
 .env.*

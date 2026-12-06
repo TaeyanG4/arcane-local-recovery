@@ -64,10 +64,11 @@ def build_runtime(shop=True):
 
 
 class ShopHarness:
-    def __init__(self,runtime,session_id=7):
+    def __init__(self,runtime,session_id=7,allow_stack_send=False):
         self.c,self.ui,self.player_bag,self.potion,_=prepare(False)
         self.labels=shop_code()[1]
-        self.requests=sender_boundary(self.c)['sent']
+        self.sender=sender_boundary(self.c,allow_stack_send=allow_stack_send)
+        self.requests=self.sender['sent']
         self.c.extra_code_range=(CODE_VA,CODE_VA+SECTION_SIZE)
         self.c.uc.mem_map(CODE_VA,2*SECTION_SIZE)
         self.c.uc.mem_write(CODE_VA,runtime[0x16B000:0x16D000])

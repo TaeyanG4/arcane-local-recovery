@@ -175,7 +175,9 @@ class ExpandedTravelTests(unittest.TestCase):
                 self.assertEqual(self.progress(),expected)
                 self.world=self.new_world()
                 self.assertEqual(self.world.field.id,target)
-                if target!='K07':
+                if target=='L12':
+                    self.assertEqual((len(self.world.targets),len(self.world.npcs)),(2,1))
+                elif target!='K07':
                     self.assertEqual((len(self.world.targets),len(self.world.npcs)),(0,0))
                 self.world.command('!home')
                 if self.world.pending: self.world.packet(0x370,READY)

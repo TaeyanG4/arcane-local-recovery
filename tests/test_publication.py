@@ -7,6 +7,13 @@ from check_publication import check_files, text_findings
 
 
 class PublicationTests(unittest.TestCase):
+    def test_rust_and_sql_sources_receive_the_same_secret_scan(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for name in ('lib.rs', 'Cargo.lock', 'schema.sql'):
+                (root / name).write_text('ghp_' + 'A' * 36, encoding='utf-8')
+                self.assertEqual(check_files(root, [name])[0], [name + ':1: GitHub token'])
+
     def test_secret_report_does_not_echo_the_secret(self):
         value = "ghp_" + "A" * 36
         findings = text_findings("example.txt", "header\n" + value)

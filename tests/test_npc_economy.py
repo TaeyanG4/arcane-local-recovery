@@ -530,7 +530,7 @@ class NpcTcpTests(unittest.TestCase):
                 sock.sendall(frame(b'#',struct.pack('<Iiii',0x239,2683,4701,0)))
                 command('!talk 켈리',2)
                 quote=command('!shop 켈리',1)[0]
-                token=re.search(rb'!buy ([0-9a-f]{8}) ',quote).group(1).decode('ascii')
+                token=re.search(rb'!?buy ([0-9a-f]{8}) ',quote).group(1).decode('ascii')
                 command(f'!buy {token} 1',2)
                 self.assertEqual(server.store.get(0)['gold'],725)
             finally:

@@ -122,7 +122,7 @@ def verify_input_patch(data):
     code,labels=input_code()
     if data[CODE_OFFSET:CODE_OFFSET+len(code)] != code:
         raise ValueError('Client input update missing; run python tools/prepare_runtime.py')
-    expected={0xc10ba:bytes.fromhex('6800000058')}
+    expected={0xc10ba:bytes.fromhex('6800000058'),0xc10cb:bytes.fromhex('6a00')}
     for offset,target in ((0xc16dd,'dispatch'),(0xbb9ae,'capture'),(0xbf892,'tick')):
         expected[offset]=b'\xe8'+struct.pack('<i',labels[target]-(0x400000+offset+5))
     for offset,value in expected.items():
@@ -146,6 +146,10 @@ def apply_input_patch(data, patch):
     patch(text_header+8,struct.pack('<I',0x10C8A6),struct.pack('<I',virtual_size),'Include input bridge in executable .text virtual size')
     patch(0xc10ba,bytes.fromhex('6800000050'),bytes.fromhex('6800000058'),
           'WS_DISABLED on field child: physical clicks target the cnc-ddraw main window')
+    # CreateField immediately called EnableWindow(TRUE), undoing WS_DISABLED
+    # before the first click. Keep this child disabled after creation as well.
+    patch(0xc10cb,bytes.fromhex('6a01'),bytes.fromhex('6a00'),
+          'Preserve field mouse transparency in the post-create EnableWindow call')
     for offset,target,original in (
         (0xc16dd,'dispatch','e855e50200'),
         (0xbb9ae,'capture','ff1574e55000'),

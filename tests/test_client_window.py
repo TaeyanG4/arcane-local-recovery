@@ -91,6 +91,15 @@ class WindowStartupTests(unittest.TestCase):
         api.restore.assert_not_called()
         self.assertTrue(any('unavailable' in line for line in messages))
 
+    def test_server_health_failure_stops_diagnostic_and_releases_handle(self):
+        api=Mock(); process=Mock(); process.poll.return_value=None
+        health=Mock(side_effect=RuntimeError('server lost'))
+        with self.assertRaisesRegex(RuntimeError,'server lost'):
+            check_startup_window(process,'client.exe',SETTINGS,Mock(),
+                api_factory=Mock(return_value=api),health_check=health)
+        api.snapshot.assert_not_called()
+        api.close.assert_called_once()
+
     def fake_native(self, state=COLLAPSED):
         api = Win32ClientWindow.__new__(Win32ClientWindow)
         api.snapshot = Mock(return_value=state)

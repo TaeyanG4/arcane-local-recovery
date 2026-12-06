@@ -3,7 +3,7 @@
 Default runs a terrain-only actor fixture. --connected attempts original
 outbound packet setup and fails closed at its first missing OS dependency.
 No game process, window, save, or host network is used.
-Version: 2.2.0 (optional prepared start/goal for short named-NPC approaches).
+Version: 2.4.0 (selected original map and observed path-search footprint).
 """
 import json
 import hashlib
@@ -27,6 +27,14 @@ from world_protocol import serialize_player
 
 
 def main():
+    map_arg = next((arg for arg in sys.argv[1:] if arg.startswith('--map=')), None)
+    map_id = map_arg.split('=', 1)[1] if map_arg else 'K07'
+    if map_id not in ('K07', 'L12', 'OLD'):
+        raise ValueError('unsupported original map fixture')
+    output_arg = next((arg for arg in sys.argv[1:] if arg.startswith('--output=')), None)
+    output_path = Path(output_arg.split('=', 1)[1]) if output_arg else None
+    if output_path is not None and output_path.exists():
+        raise ValueError('explicit output must be a new file')
     scenario_arg = next((arg for arg in sys.argv[1:] if arg.startswith("--scenario=")), None)
     scenario = scenario_arg.split("=", 1)[1] if scenario_arg else "normal"
     if scenario not in ("normal", "zero", "reroute", "cancel", "target-clear", "collision"):
@@ -56,14 +64,40 @@ def main():
     if full_reader and npc_flag != 0:
         raise ValueError("full reader case requires --npc-flag=0")
     probe = RasterProbe(SkillCodec() if full_reader else None)
-    probe.prepare()
+    probe.prepare(map_id)
     c = probe.c
+    static_proxy = '--static-proxy' in sys.argv
+    proxy_rectangles = []
+    proxy_window = None
+    if static_proxy:
+        # Conservative all-frame source geometry, not the full original field
+        # loader. Original45a350 inserts each proxy as a ground mask4 blocker.
+        # Portals remain triggers, never physical walls in this comparison.
+        from contextlib import redirect_stdout
+        from io import StringIO
+        import build_entry_registry as builder
+        _, proxy_rectangles = builder.navigation_geometry(
+            map_id, builder.TileMetadata(), builder.SpriteFrames(builder.sprite_names()))
+        with redirect_stdout(StringIO()):
+            objects = builder.probe(map_id)
+        portals = {tuple(row[5]['rectangle']) for row in objects
+                   if row[3] == 'CEvnt' and row[5]['h']}
+        proxy_rectangles = [rect for rect in proxy_rectangles if rect not in portals]
+        # Bound this short-path experiment. All emitted waypoints and observed
+        # positions are checked against the covered window in the result.
+        proxy_window = [max(0,min(start_x,goal_x)-256),max(0,min(start_y,goal_y)-256),
+                        min(8160,max(start_x,goal_x)+256),min(8160,max(start_y,goal_y)+256)]
+        l,t,r,b = proxy_window
+        proxy_rectangles = [rect for rect in proxy_rectangles
+                            if rect[2]>l and rect[0]<r and rect[3]>t and rect[1]<b]
+        for rect in proxy_rectangles:
+            probe.call(0x45a350, probe.raster, (*rect, 0, 60, 4))
     full_wire = None
     if full_reader:
         actor = c.construct()
         appearance = [15, 16, 17, 18, 0, 9, 3, 4, 0, 0, 0, 5, 7]
         character = dict(id=7, object_id=1000007, slot=0, name="Arrival",
-                         map="K07", x=start_x, y=start_y, z=0, battle_mode=0,
+                         map=map_id, x=start_x, y=start_y, z=0, battle_mode=0,
                          hp=60, appearance=appearance)
         full_wire = serialize_player(character)
         writer = NativeProtocolTests()
@@ -269,6 +303,7 @@ def main():
     boundary_trace = []
     scenario_actions = []
     collision_injection = []
+    path_search_calls = []
     current_tick = 0
     current_phase = "initial_command"
 
@@ -291,6 +326,14 @@ def main():
 
     def trace(uc, pc, _size, _unused):
         recent.append(hex(pc))
+        if pc == 0x421890:
+            sp = uc.reg_read(UC_X86_REG_ESP)
+            path_search_calls.append(dict(
+                tick=current_tick,
+                goal=list(struct.unpack('<3i', uc.mem_read(sp+8, 12))),
+                start=list(struct.unpack('<3i', uc.mem_read(sp+20, 12))),
+                relative_rect=list(struct.unpack('<4i', uc.mem_read(sp+32, 16))),
+                height=c.get(sp+56), budget=c.get(sp+64)))
         if scenario == "collision" and pc == 0x47eae0 and current_tick == 24 and not collision_injection:
             x, y, z = struct.unpack("<iii", c.uc.mem_read(actor + 4, 12))
             cell_index = (y // 8) * 1020 + (x // 8)
@@ -341,7 +384,10 @@ def main():
                 "movement_state": c.uc.mem_read(actor + 0xb4, 1)[0]})
 
     c.uc.hook_add(UC_HOOK_CODE, trace)
-    result = {"start": [start_x, start_y, 0], "goal": [goal_x, goal_y, 0],
+    result = {"map": map_id, "path_search_calls": path_search_calls,
+              "static_proxy": static_proxy, "proxy_rectangles": len(proxy_rectangles),
+              "proxy_window": proxy_window,
+              "start": [start_x, start_y, 0], "goal": [goal_x, goal_y, 0],
               "connected_mode": connected_mode,
               "actor_npc_flag": npc_flag,
               "full_reader": full_reader,
@@ -455,6 +501,11 @@ def main():
     result["path_waypoints"] = [list(struct.unpack("<iii", c.uc.mem_read(actor + 0x3d14 + 12*i, 12)))
                                 for i in range(min(c.get(actor + 0x3e7c), 30))]
     result["instructions"] = probe.instructions
+    if proxy_window is not None:
+        l,t,r,b = proxy_window
+        points = result.get('after_command', {}).get('waypoints', []) + [
+            row['position'] for row in ticks]
+        result['proxy_window_contains_route'] = all(l+16<=p[0]<r-16 and t+16<=p[1]<b-16 for p in points)
     output_name = (f"native-path-trace-{scenario}{'-enclosing' if enclosing else '-split'}.json" if trace_boundary
                    else "native-path-local-full-reader-idle-result.json" if connected_mode and idle_ticks and full_reader
                    else "native-path-local-full-reader-result.json" if connected_mode and full_reader
@@ -463,7 +514,7 @@ def main():
                    else "native-path-connected-idle-result.json" if connected_mode and idle_ticks
                    else "native-path-connected-boundary.json" if connected_mode
                    else "native-path-result.json")
-    Path(__file__).with_name(output_name).write_text(
+    (output_path if output_path is not None else Path(__file__).with_name(output_name)).write_text(
         json.dumps(result, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(result, indent=2))
 

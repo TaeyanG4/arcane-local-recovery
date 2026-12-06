@@ -169,7 +169,7 @@ class Win32ClientWindow:
 
 
 def check_startup_window(process, exe, settings, log, *, api_factory=Win32ClientWindow,
-                         clock=time.monotonic, sleep=time.sleep):
+                         clock=time.monotonic, sleep=time.sleep, health_check=None):
     """Called only for the process just created by the user's launcher."""
     api = None
     try:
@@ -177,6 +177,8 @@ def check_startup_window(process, exe, settings, log, *, api_factory=Win32Client
         guard = StartupGuard(); deadline = clock() + 30
         expected = None; repaired_at = None
         while process.poll() is None and clock() < deadline:
+            if health_check is not None:
+                health_check()
             state = api.snapshot()
             if repaired_at is not None:
                 if state and (state.width, state.height) == expected:

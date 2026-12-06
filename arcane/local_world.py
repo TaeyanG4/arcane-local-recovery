@@ -5,12 +5,13 @@ import sqlite3
 import struct
 import time
 from arcane.character_store import (BUCKLER_ID, DAGGER_ID, LOCAL_EQUIPMENT, NPC_CONFIG, NPC_REVISIONS, QUEST_KEY, QUEST_REWARD,
-                             MEAT_ID, POTION_ID, POTION_BUY_UNIT,
+                             MEAT_ID, POTION_ID, POTION_BUY_UNIT, POTION_MERCHANTS,
                              POTION_SELL_UNIT, MEAT_SELL_UNIT, SaveError)
 from arcane.arcane_protocol import ArchiveReader, ProtocolError, cstring
 from arcane.field_catalog import FieldCatalog, TravelError
 from arcane.skill_rules import CAT_ABILITY
-from arcane.shop_protocol import control as shop_control, stock_snapshot, clear_stock, stock_body
+from arcane.shop_protocol import (control as shop_control, stock_snapshot, clear_stock, stock_body,
+                                  sell_control, parse_sell_intent)
 from arcane.world_protocol import (CHICKEN_MEAT_ITEM, UNASSIGNED_ID, USE_ITEM_ACTION, WORLD_MAP_ITEM, batch, event, finish, health, map_change,
                             cat_effect, combat_hit, combat_death, creature_attack,
                             live_item_add, mana, map_item_id, message, native_menu_body,
@@ -27,7 +28,8 @@ NATIVE_CLOSE_SECONDS=5
 NPC_ALIASES={'조교':'K07/instructor','수련조교':'K07/instructor','instructor':'K07/instructor',
              '켈리':'K07/pharmacist','kelly':'K07/pharmacist',
              '올가':'K07/food','olga':'K07/food',
-             '제임스':'K07/general_store','james':'K07/general_store'}
+             '제임스':'K07/general_store','james':'K07/general_store',
+             '제이미':'L12/jamie','jamie':'L12/jamie'}
 MAP_PAGE_SIZE=6
 MAP_NAME_FALLBACK={'BG':'초보자 시작맵','MJ':'이벤트맵'}
 JUMP_DIRECTIONS={
@@ -40,9 +42,11 @@ JUMP_DIRECTIONS={
 class LocalWorld:
     def __init__(self, character, store, send, logger, clock=time.monotonic, catalog=None,
                  wall_clock=time.time, native_dialogue=False, native_shop=False,
-                 session_id=1):
+                 session_id=1,native_sell=False):
         if native_shop and not native_dialogue:
             raise ValueError('native shop requires the guarded native menu')
+        if native_sell and not native_shop:
+            raise ValueError('native sell requires the guarded native shop')
         self.character=character
         self.store=store
         self.send=send
@@ -63,6 +67,7 @@ class LocalWorld:
         self.ready=False
         self.pending=None
         self.last_edge=None
+        self.portal_occupied=self.portals_at_position()
         self.teleport_origin=None
         self.speed_multiplier=1
         self.motion_mode=0
@@ -75,6 +80,7 @@ class LocalWorld:
         self.interaction_epoch=0
         self.native_enabled=native_dialogue
         self.native_shop_enabled=native_shop
+        self.native_sell_enabled=native_sell
         self.session_id=session_id
         self.shop=None
         self.shop_epoch=0
@@ -321,9 +327,9 @@ class LocalWorld:
                               expires=self.clock()+INTERACTION_SECONDS,quote=None)
         if row['npc_key']=='K07/instructor':
             self.say('수련 조교: 닭고기 3개 납품 임무. !quest accept / !quest turnin / 완료 뒤 !quest reward (버클러, 힘 15).')
-            self.say('C로 전투 상태를 바꾸고 닭을 공격하세요. 전리품은 가방에 자동 지급됩니다.')
-        elif row['npc_key']=='K07/pharmacist':
-            self.say(f'켈리 약국: 포션 개당 {POTION_BUY_UNIT}골드. 현재 {c["gold"]}골드. !shop 켈리 / !sell 포션')
+            self.say('C로 전투 상태를 바꾸고 닭을 공격하세요. 시체를 열고 전리품을 가방에 놓으세요.')
+        elif row['npc_key'] in POTION_MERCHANTS:
+            self.say(f'{row["display_name"]} 약국: 포션 개당 {POTION_BUY_UNIT}골드. 현재 {c["gold"]}골드. shop {row["display_name"]}')
             self.say('포션은 I 소지품에서 우클릭하여 사용하세요.')
         elif row['npc_key']=='K07/food':
             self.say(f'올가 음식점: 닭고기 개당 {MEAT_SELL_UNIT}골드 매입. 현재 {c["gold"]}골드. !sell 닭고기')
@@ -335,7 +341,7 @@ class LocalWorld:
         key=NPC_ALIASES.get(alias.lower().replace(' ',''))
         row=next((r for r in self.npc_rows if r['npc_key']==key),None)
         if row is None:
-            self.say('이 필드에 해당 NPC가 없습니다. 조교, 켈리, 올가, 제임스 중 선택하세요.')
+            self.say('이 필드에 해당 NPC가 없습니다. 조교, 켈리, 올가, 제임스, 제이미 중 선택하세요.')
             return
         self.open_interaction(row['wire_id'])
 
@@ -350,11 +356,13 @@ class LocalWorld:
             if not self.store.dagger_reward_claimed(self.character['id']):
                 return '대거 보상','dagger',None
             return '모험 안내',None,'임무와 장비 보상을 완료했습니다. !quest 로 상태를 확인하세요.'
-        if key=='K07/pharmacist':
+        if key in POTION_MERCHANTS:
             if self.native_shop_enabled:
                 return '포션 구입','buy',None
-            return '포션 거래 안내',None,'켈리 거래는 !talk 켈리와 !shop 켈리에서 이용하세요.'
+            return '포션 거래 안내',None,f'talk {row["display_name"]}와 shop {row["display_name"]}에서 이용하세요.'
         if key=='K07/food':
+            if self.native_sell_enabled:
+                return '닭고기 판매','sell',None
             return '재료 판매 안내',None,'올가 거래는 !talk 올가와 !sell 닭고기에서 이용하세요.'
         if key=='K07/general_store':
             return '잡화상 안내',None,'제임스 잡화상입니다. 현재 상품은 준비 중입니다. 회복약은 남쪽 켈리 약국에서 구입하세요.'
@@ -385,6 +393,8 @@ class LocalWorld:
         quote=self.shop
         if quote is None or quote['state'] in ('CLOSED','FAILED'):
             return
+        if quote.get('verb')=='sell':
+            return self._sell_close(notice)
         c=self.character
         if quote['stock_wire_id'] is None:
             # 226 remains read-only.  A pending DoBuy that never made 32c still
@@ -414,7 +424,7 @@ class LocalWorld:
             if (self.character['revision']!=previous_revision or
                     self.character['revision']!=quote['revision'] or
                     self.native is None or not self._native_current(self.native)):
-                self._shop_close('상태가 바뀌어 구매 견적이 종료됐습니다. 다시 선택하세요.')
+                self._shop_close('상태가 바뀌어 거래 견적이 종료됐습니다. 다시 선택하세요.')
             return
         if self.character['revision']!=previous_revision:
             self._shop_wallet()
@@ -422,25 +432,143 @@ class LocalWorld:
     def _shop_context(self):
         context=self.native
         return (context is not None and context['state']=='OPEN' and
-                context['phase']=='SHOP' and context['verb']=='buy' and
+                context['phase']=='SHOP' and context['verb'] in ('buy','sell') and
                 self._native_current(context) and
                 self.character['revision']==context['revision'])
+
+    def _begin_shop_quote(self,context):
+        if self.shop is not None and self.shop['state'] not in ('CLOSED','FAILED'):
+            raise ProtocolError('another shop is still active')
+        if self.shop_epoch>=0x7fffffff:
+            raise ProtocolError('shop epoch exhausted; reconnect')
+        self.shop_epoch+=1
+        self.shop=dict(state='OPEN_PENDING',epoch=self.shop_epoch,
+                       owner_id=context['owner_id'],revision=context['revision'],
+                       menu_epoch=context['epoch'],npc_wire_id=context['wire_id'],
+                       npc_key=context['npc_key'],map=context['map'],
+                       verb=context['verb'],stock_wire_id=None,
+                       expires=context['expires'])
+        context['phase']='SHOP'
+
+    @staticmethod
+    def _sell_items(character):
+        return {item['wire_id']:(item['slot'],item['quantity']) for item in character['items']
+                if (item['container'],item['definition_id'],item['quantity'],item['color'])==(0,MEAT_ID,1,0)}
+
+    def _sell_offer(self):
+        quote=self.shop;c=self.character
+        if (not self.native_sell_enabled or quote['npc_key']!='K07/food' or
+                not self._shop_context()):
+            raise ProtocolError('sale requires a current Olga menu')
+        quote['eligible']=self._sell_items(c)
+        if not quote['eligible']:
+            self._sell_close('가방에 판매할 닭고기가 없습니다. 단축칸 물건은 가방으로 옮기세요.')
+            return
+        quote.update(state='ISSUED',request_key=secrets.token_hex(16))
+        self.send(sell_control(self.session_id,self.player_id,c['revision'],c['gold'],
+                               kind=1,epoch=quote['epoch'],npc=quote['npc_wire_id']))
+
+    def _sell_close(self,notice=None,sold=None):
+        """Serialize one terminal plan; never replay its unscoped item events."""
+        quote=self.shop
+        if quote is None or quote['state'] in ('CLOSING','CLOSED','FAILED'):
+            return
+        c=self.character
+        fresh=self.store.get_by_id(c['id'])
+        if (fresh is None or fresh['revision']!=c['revision'] or fresh['items']!=c['items'] or
+                fresh['gold']!=c['gold'] or quote['owner_id']!=c['id'] or quote['map']!=c['map']):
+            raise ProtocolError('sale cleanup snapshot changed; reconnect')
+        eligible=quote.get('eligible',self._sell_items(c))
+        current=self._sell_items(c)
+        removed=None if sold is None else sold['wire_id']
+        if any(current.get(wire)!=location for wire,location in eligible.items() if wire!=removed):
+            raise ProtocolError('sale selection changed before cleanup; reconnect')
+        if removed is not None and (removed not in eligible or
+                any(item['wire_id']==removed for item in c['items'])):
+            raise ProtocolError('sale result is not a committed removal')
+        counts=[] if sold is not None else [event(self.player_id,0x39,struct.pack('<II',wire,1))
+                                            for wire in eligible]
+        effects=counts+[event(self.player_id,0x20,struct.pack('<IIIII',
+                  UNASSIGNED_ID,UNASSIGNED_ID,MEAT_ID,1,self.player_id))]
+        if removed is not None:effects.append(event(self.player_id,0x22,struct.pack('<I',removed)))
+        wire=(sell_control(self.session_id,self.player_id,c['revision'],c['gold'],
+                           kind=2,epoch=quote['epoch'],npc=quote['npc_wire_id'])+
+              batch(self.player_id,effects)+
+              sell_control(self.session_id,self.player_id,c['revision'],c['gold'],
+                           kind=3,epoch=quote['epoch'],npc=quote['npc_wire_id']))
+        context=self.native
+        if context is not None and context['state']=='OPEN':
+            context['state']='CLOSING'
+            context['close_deadline']=self.clock()+NATIVE_CLOSE_SECONDS
+            wire+=native_menu_close(self.player_id,context['wire_id'])
+        if notice is not None:wire+=message(self.player_id,notice)
+        quote['state']='CLOSING'
+        self.send(wire)  # Any partial/uncertain output terminates this connection.
+        quote['state']='CLOSED'
+
+    def native_sell_request(self,payload):
+        if not self.native_sell_enabled:
+            raise ProtocolError('native sale is not enabled')
+        flag,item_id,epoch,definition,quantity,npc_id=parse_sell_intent(payload)
+        quote=self.shop
+        if (quote is None or quote.get('verb')!='sell' or epoch!=quote['epoch'] or
+                quote['state']!='ISSUED'):
+            return  # A terminal old intent must not end the next quote.
+        context=self.native;c=self.character
+        if (not self._shop_context() or context['verb']!='sell' or
+                (quote['owner_id'],quote['menu_epoch'],quote['map'],quote['npc_key'])!=
+                (c['id'],context['epoch'],c['map'],'K07/food') or
+                quote['revision']!=c['revision'] or self.clock()>=quote['expires'] or
+                npc_id!=quote['npc_wire_id']):
+            self._sell_close('판매 견적이 만료되었거나 NPC가 변경되었습니다.')
+            return
+        if flag==2:
+            self._sell_close('판매를 취소했습니다.')
+            return
+        if ((definition,quantity)!=(MEAT_ID,1) or item_id not in quote['eligible']):
+            self._sell_close('현재 가방에서 닭고기 한 개를 새로 선택하세요.')
+            return
+        slot,count=quote['eligible'][item_id]
+        quote['state']='PROCESSING'
+        try:
+            updated,removed,duplicate=self.store.sell_item(c['id'],quote['revision'],
+                quote['request_key'],'K07/food',item_id,count,npc_id,native_slot=slot)
+        except SaveError as exc:
+            quote['state']='ISSUED'
+            self._sell_close(str(exc))
+            return
+        self.publish(updated)
+        if duplicate:
+            raise ProtocolError('sale receipt already committed; reconnect for its snapshot')
+        quote['state']='COMMITTED'
+        self._sell_close(f'닭고기 1개 판매 완료. 잔액 {updated["gold"]}골드.',sold=removed)
+        self.log(f'native_sale_committed epoch={epoch} item={item_id}')
 
     def native_shop_request(self,payload):
         if len(payload)!=8:
             raise ProtocolError('invalid shop request length')
         npc_id=struct.unpack_from('<I',payload,4)[0]
+        # Cached DoSell has no new 226 body fetch. Only an already-authorized
+        # current Olga menu may create its pending in-memory quote here.
+        context=self.native
+        if (self.native_sell_enabled and context is not None and
+                context['state']=='OPEN' and context['phase']=='WAIT_SELECTION' and
+                context['verb']=='sell' and npc_id==context['wire_id'] and
+                self._native_current(context) and context['revision']==self.character['revision']):
+            self._begin_shop_quote(context)
         quote=self.shop
         if not self._shop_context() or quote is None or npc_id!=quote['npc_wire_id']:
-            raise ProtocolError('shop request without current Kelly menu')
+            raise ProtocolError('shop request without current authorized menu')
         if quote['state']=='ISSUED':
-            self._shop_close('기존 구매 창을 닫았습니다. 켈리를 다시 선택하세요.')
+            self._shop_close('기존 거래 창을 닫았습니다. NPC를 다시 선택하세요.')
             return
         if quote['state']!='OPEN_PENDING':
             return
+        if quote.get('verb')=='sell':
+            return self._sell_offer()
         c=self.character
         npc=self.npcs.get(npc_id)
-        if npc is None or npc['npc_key']!='K07/pharmacist':
+        if npc is None or npc['npc_key'] not in POTION_MERCHANTS or npc['npc_key']!=quote['npc_key']:
             raise ProtocolError('shop NPC was replaced')
         quote['stock_wire_id']=self.store.reserve_stock_id(c['id'],c['revision'])
         stacks=sorted((item for item in c['items'] if item['definition_id']==POTION_ID),
@@ -468,7 +596,7 @@ class LocalWorld:
             raise ProtocolError('invalid native buy length')
         flag,stock_id,reserved,definition,quantity,npc_id,color=struct.unpack_from('<B6I',payload,4)
         quote=self.shop
-        if quote is None or quote['state']!='ISSUED':
+        if quote is None or quote.get('verb')=='sell' or quote['state']!='ISSUED':
             return
         if stock_id!=quote['stock_wire_id']:
             return  # An old offer must not terminate a newer live offer.
@@ -482,7 +610,7 @@ class LocalWorld:
         c=self.character
         try:
             updated,effect,duplicate=self.store.buy_potion(c['id'],quote['revision'],
-                quote['request_key'],quantity,quote['target_wire_id'],stock_id,npc_id)
+                quote['request_key'],quantity,quote['target_wire_id'],stock_id,npc_id,npc_key=quote['npc_key'])
         except SaveError as exc:
             quote['state']='ISSUED'
             self._shop_close(str(exc))
@@ -648,18 +776,11 @@ class LocalWorld:
             self.send(native_menu_release(self.player_id,npc_id))
             return
         context['provided'].add(key)
-        if key==context['action_key'] and context['verb']=='buy':
-            if self.shop_epoch>=0x7fffffff:
-                raise ProtocolError('shop epoch exhausted; reconnect')
-            self.shop_epoch+=1
-            self.shop=dict(state='OPEN_PENDING',epoch=self.shop_epoch,
-                           owner_id=context['owner_id'],revision=context['revision'],
-                           menu_epoch=context['epoch'],npc_wire_id=npc_id,
-                           npc_key=context['npc_key'],map=context['map'],
-                           stock_wire_id=None,expires=context['expires'])
-            context['phase']='SHOP'
+        if key==context['action_key'] and context['verb'] in ('buy','sell'):
+            self._begin_shop_quote(context)
             self.send(native_menu_body(self.player_id,npc_id,key,
-                                       source='void main(){DoBuy();}'))
+                                       source='void main(){DoSell();}' if context['verb']=='sell' else
+                                              'void main(){DoBuy();}'))
             return
         if key==context['action_key'] and context['verb'] is not None:
             token=self._native_token()
@@ -810,10 +931,11 @@ class LocalWorld:
             self.say(str(exc))
 
     def shop_command(self,argument):
-        npc=self._current_npc('K07/pharmacist')
+        npc=self._current_npc()
         if npc is None: return
-        if argument not in ('','켈리','kelly'):
-            self.say('!shop 켈리 형식으로 입력하세요.')
+        if (npc['npc_key'] not in POTION_MERCHANTS or
+                (argument and NPC_ALIASES.get(argument.lower())!=npc['npc_key'])):
+            self.say('가까운 약사와 대화한 뒤 shop kelly 또는 shop jamie를 입력하세요.')
             return
         c=self.character
         stacks=sorted((item for item in c['items'] if item['definition_id']==POTION_ID),
@@ -836,7 +958,7 @@ class LocalWorld:
         self.interaction['quote']=dict(token=token,verb='buy',npc_key=npc['npc_key'],
             npc_wire_id=npc['wire_id'],revision=c['revision'],expires=self.clock()+INTERACTION_SECONDS,
             maximum=maximum,target_wire_id=partial['wire_id'] if partial else None,stock_wire_id=stock_id)
-        self.say(f'켈리: 포션 개당 {POTION_BUY_UNIT}골드, 최대 {maximum}개. 구매 확인: !buy {token} 수량')
+        self.say(f'{npc["display_name"]}: 포션 개당 {POTION_BUY_UNIT}골드, 최대 {maximum}개. 구매 확인: buy {token} 수량')
 
     def buy_command(self,argument):
         parts=argument.split()
@@ -847,16 +969,18 @@ class LocalWorld:
         c=self.character
         if self.store.trade_receipt(c['id'],token):
             self.say('이미 처리된 구매 견적입니다. 새 구매는 !shop 켈리로 시작하세요.'); return
-        npc=self._current_npc('K07/pharmacist')
+        npc=self._current_npc()
         if npc is None: return
         quote=self.interaction['quote']
-        if (quote is None or quote['verb']!='buy' or quote['token']!=token or
+        if (npc['npc_key'] not in POTION_MERCHANTS or quote is None or
+                quote['npc_key']!=npc['npc_key'] or quote['npc_wire_id']!=npc['wire_id'] or
+                quote['verb']!='buy' or quote['token']!=token or
                 quote['revision']!=c['revision'] or self.clock()>=quote['expires'] or
                 not 1<=quantity<=quote['maximum']):
             self.say('구매 견적이 만료되었거나 수량이 올바르지 않습니다. !shop 켈리로 다시 확인하세요.'); return
         try:
             updated,effect,duplicate=self.store.buy_potion(c['id'],c['revision'],token,quantity,
-                quote['target_wire_id'],quote['stock_wire_id'],npc['wire_id'])
+                quote['target_wire_id'],quote['stock_wire_id'],npc['wire_id'],npc_key=npc['npc_key'])
         except SaveError as exc:
             self.invalidate_quote(); self.say(str(exc)); return
         self.publish(updated)
@@ -1009,7 +1133,7 @@ class LocalWorld:
             return
         self.travel(self.field,local=True,teleport_entry=point)
 
-    def travel(self,destination,direction=0,local=False,edge_transition=False,teleport_entry=None):
+    def travel(self,destination,direction=0,local=False,edge_transition=False,teleport_entry=None,portal=None):
         if self.holding_equipment():
             self.say('장비를 먼저 놓거나 취소한 뒤 이동하세요.')
             return False
@@ -1019,11 +1143,19 @@ class LocalWorld:
             self.say('필드 입장 처리가 끝난 뒤 다시 이동하세요.')
             return False
         self._tick_cat_effect()
-        if destination.id==self.field.id and teleport_entry is None:
+        if destination.id==self.field.id and teleport_entry is None and portal is None:
             self.say('이미 이 지도에 있습니다.')
             return False
         destination=self.catalog.get(destination.id)  # Recheck the actual file.
-        if teleport_entry is not None:
+        if portal is not None:
+            if (edge_transition or teleport_entry is not None or
+                    portal not in self.catalog.portals(self.field.id) or
+                    portal.destination != destination.id or
+                    not portal.contains(self.character['x'],self.character['y'],self.character['z'])):
+                raise TravelError('현재 위치와 원본 포탈의 목적지가 일치하지 않습니다.')
+            self.catalog.get(self.field.id)  # Recheck source bytes before any output.
+            x,y,z=portal.point
+        elif teleport_entry is not None:
             if (edge_transition or destination.id!=self.field.id or len(teleport_entry)!=3 or
                     any(type(v) is not int for v in teleport_entry) or
                     not destination.contains(*teleport_entry)):
@@ -1048,6 +1180,8 @@ class LocalWorld:
                           corpse_rows=corpse_rows,field=destination,
                           local_travel=local,
                           deadline=self.clock()+TRAVEL_TIMEOUT)
+        if portal is not None:
+            self.pending['portal_id']=portal.event_id
         if teleport_entry is not None:
             self.pending['teleport_origin']=(self.field.id,self.character['x'],self.character['y'],self.character['z'])
         self._prepare_population_effects(candidate)
@@ -1072,11 +1206,12 @@ class LocalWorld:
         self.last_hit=-100.0
         self.last_heal=self.clock()
         self.last_edge=None
+        self.portal_occupied=self.portals_at_position()
         self.log(f"map_change_committed map={self.field.id} x={candidate['x']} y={candidate['y']} z={candidate['z']}")
         if self.teleport_origin is not None:
             self.say(f"순간이동 완료: {self.field.id} ({candidate['x']}, {candidate['y']}, {candidate['z']}). tp back으로 직전 위치 복귀.")
         else:
-            label='로컬 여행' if pending['local_travel'] else '지도 이동'
+            label='원본 포탈 이동' if 'portal_id' in pending else '로컬 여행' if pending['local_travel'] else '지도 이동'
             self.say(f'{self.field.id} {self.field.name or self.field.id} 진입 및 위치 저장 완료. {label}. exits로 연결 지도를 확인하세요.')
 
     def check_travel_timeout(self):
@@ -1085,6 +1220,8 @@ class LocalWorld:
             raise ProtocolError('map entry timed out; reconnecting from committed location')
 
     def check_edge(self):
+        if self.check_portal():
+            return
         edge=self.field.edge(self.character['x'],self.character['y'])
         if edge is None:
             self.last_edge=None
@@ -1107,6 +1244,31 @@ class LocalWorld:
             # A different position on the same edge may have a valid opening.
             self.last_edge=edge_position
             self.say(str(exc))
+
+    def portals_at_position(self):
+        c=self.character
+        return frozenset(p.event_id for p in self.catalog.portals(self.field.id)
+                         if p.contains(c['x'],c['y'],c['z']))
+
+    def check_portal(self):
+        if not self.ready or self.pending:
+            return bool(self.pending)
+        occupied=self.portals_at_position()
+        entered=occupied-self.portal_occupied
+        self.portal_occupied=occupied
+        if not entered:
+            return bool(occupied)
+        # Overlapping triggers are ambiguous. Require leaving before retrying,
+        # including after cancellation, reconnect, or landing inside a portal.
+        if len(occupied)!=1:
+            self.say('이동 지점이 겹쳐 이동하지 않았습니다. 밖으로 나와 다시 접근하세요.')
+            return True
+        portal=next(p for p in self.catalog.portals(self.field.id) if p.event_id in entered)
+        try:
+            self.travel(self.catalog.get(portal.destination),portal=portal)
+        except TravelError as exc:
+            self.say(str(exc))
+        return True
 
     def cancel_map_drag(self, force=False):
         if not self.held_item and not force:
@@ -1361,7 +1523,10 @@ class LocalWorld:
             self.native_buy_request(payload)
             return True
         if self.native_shop_enabled and opcode==0x222:
-            raise ProtocolError('native sale is not enabled')
+            if not self.native_sell_enabled:
+                raise ProtocolError('native sale is not enabled')
+            self.native_sell_request(payload)
+            return True
         c=self.character
         if not self.ready and opcode in (0x21c,0x239,0x231,0x21e):
             self.log(f'entry_not_ready opcode=0x{opcode:04x}')
@@ -1507,9 +1672,11 @@ class LocalWorld:
             self.say('I 소지품에서 지도 우클릭 / map: 원본 지도 창 열기. 돋보기로 확대합니다.')
             self.say('save 저장 / where 위치 / stats 기록 / attack 가까운 상대 공격 / heal 회복 / home 시작점 / loot 전리품 확인')
             self.say('exits 연결 지도 / go k08 인접 이동 / maps outdoor 또는 maps special 지도 목록 / travel k09 로컬 여행')
+            self.say('portals 현재 지도의 원본 포탈 좌표. 해당 영역에 걸어 들어가면 이동합니다.')
             self.say('speed 1~4 이동속도 치트 / speed reset 기본속도 / 재접속하면 초기화됩니다.')
             self.say('jump e/w/n/s 동/서/북/남으로 256 이동 / jump e 500 거리 지정 / tp 6000 2000 좌표 이동 / tp back 복귀')
             self.say('talk instructor / quest accept / quest turnin / quest reward 버클러 / talk kelly → shop kelly / talk olga → sell meat')
+            self.say('문트: travel l12 / 약국 제이미 (3440,1872), talk jamie → shop jamie / 입구 북쪽 닭·쥐 로컬 사냥 구역')
             self.say('K 스킬창에서 고양이의 영혼을 자기에게 사용: MP15, 30초, 성공 시 영혼 XP+10. 훈련 반격 감소는 로컬 규칙입니다.')
         elif cmd in ('map','지도'):
             self.show_map()
@@ -1532,6 +1699,13 @@ class LocalWorld:
             self.say(f'{self.field.id} {self.field.name} - 연결 지도:')
             for line in self.catalog.exits(self.field.id) or ['연결된 지도가 없습니다. home으로 귀환하세요.']:
                 self.say(line)
+        elif cmd in ('portals','포탈'):
+            rows=self.catalog.portals(self.field.id)
+            if not rows:
+                self.say('이 지도에는 확인된 무조건 이동 포탈이 없습니다.')
+            for p in rows:
+                l,t,r,b=p.rectangle
+                self.say(f'포탈 {p.event_id}: ({(l+r)//2}, {(t+b)//2}) 주변 → {p.destination} {p.point}. 영역에 걸어 들어가세요.')
         elif cmd in ('go','이동'):
             if not argument:
                 self.say('go k08 또는 go s 형식으로 입력하세요. exits로 연결 지도를 확인하세요.')
@@ -1609,6 +1783,7 @@ class LocalWorld:
             self.close_interaction()
             self.commit(candidate)
             self.last_edge=None
+            self.portal_occupied=self.portals_at_position()
             self.send(reply)
             self.say('스피노 시작점으로 돌아왔습니다.')
         elif cmd in ('train','훈련'):
@@ -1661,9 +1836,10 @@ class LocalWorld:
         if collapsed:
             self.close_native(discard=True)
             self.close_interaction()
-            rows=self.store.load_encounters(c['id'],'K07')
+            rows=self.store.ensure_encounters(c['id'],'K07')
             npc_rows=self.store.ensure_npcs(c['id'],'K07')
             self.field=self.catalog.get('K07')
+            self.portal_occupied=self.portals_at_position()
             self.install_encounters(rows)
             self.install_npcs(npc_rows)
             self.pending=dict(kind='committed_return',field=self.field,

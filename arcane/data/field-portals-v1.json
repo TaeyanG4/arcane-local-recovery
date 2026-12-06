@@ -1,0 +1,919 @@
+{
+  "schema_version": 1,
+  "policy": "unconditional_cevnt_position_v1",
+  "field_list_sha256": "da8c13bd9984a8053f051e2fe655645f523abfeff8d127796f3719cb789f3e1a",
+  "portals": [
+    {
+      "map_id": "A14",
+      "event_id": 9,
+      "rectangle": [
+        2074,
+        5483,
+        2191,
+        5595
+      ],
+      "destination": "OLD",
+      "point": [
+        976,
+        816,
+        0
+      ],
+      "body_offset": 145870,
+      "body_size": 77,
+      "body_sha256": "57a0b75a480022dc32abe952db909507e0fedd312cadfce7750ce96de89f96c3"
+    },
+    {
+      "map_id": "CD1",
+      "event_id": 6,
+      "rectangle": [
+        6679,
+        1046,
+        6852,
+        1231
+      ],
+      "destination": "CD1",
+      "point": [
+        3344,
+        720,
+        0
+      ],
+      "body_offset": 148782,
+      "body_size": 80,
+      "body_sha256": "15c18bc6534bb22f476a26492f7670408c1e4e7ea7c3c8bd0b370f255415eed9"
+    },
+    {
+      "map_id": "CD1",
+      "event_id": 5,
+      "rectangle": [
+        495,
+        631,
+        627,
+        807
+      ],
+      "destination": "L09",
+      "point": [
+        3568,
+        2608,
+        0
+      ],
+      "body_offset": 148864,
+      "body_size": 77,
+      "body_sha256": "aa3a6ad5c3abd85e5e7abcbebb3dae72fcad89a19cbcb8e0089be5a89a32e767"
+    },
+    {
+      "map_id": "CRYPT",
+      "event_id": 0,
+      "rectangle": [
+        7814,
+        1933,
+        7950,
+        2187
+      ],
+      "destination": "I10",
+      "point": [
+        2576,
+        2320,
+        0
+      ],
+      "body_offset": 181391,
+      "body_size": 77,
+      "body_sha256": "0a77fc7ef1607cf47ce9e8eddd200cf939911c0333ed425db6faf9ac1f850344"
+    },
+    {
+      "map_id": "CRYPT",
+      "event_id": 1,
+      "rectangle": [
+        2471,
+        5862,
+        2733,
+        5976
+      ],
+      "destination": "CRYPT",
+      "point": [
+        4080,
+        2352,
+        0
+      ],
+      "body_offset": 181470,
+      "body_size": 80,
+      "body_sha256": "e459d68bfccf6f21e7a25a9bdfc64e787c98bb201f8c6dca0dbb84d8072fd01a"
+    },
+    {
+      "map_id": "CRYPT",
+      "event_id": 2,
+      "rectangle": [
+        3982,
+        2448,
+        4240,
+        2576
+      ],
+      "destination": "CRYPT",
+      "point": [
+        2032,
+        656,
+        0
+      ],
+      "body_offset": 181552,
+      "body_size": 80,
+      "body_sha256": "5dd0b877676412bda5a370469a58c8c39ad92263abd8d0ae1a1cb7b29ace0d78"
+    },
+    {
+      "map_id": "CRYPT",
+      "event_id": 3,
+      "rectangle": [
+        1973,
+        481,
+        2090,
+        603
+      ],
+      "destination": "CRYPT",
+      "point": [
+        4080,
+        2352,
+        0
+      ],
+      "body_offset": 181634,
+      "body_size": 80,
+      "body_sha256": "1bbf44915930a65b453f26f02c81eaf60d4a9b90cb44794f17eda4ff8b89aa30"
+    },
+    {
+      "map_id": "ED1",
+      "event_id": 4,
+      "rectangle": [
+        2647,
+        1965,
+        2732,
+        2145
+      ],
+      "destination": "ED1",
+      "point": [
+        1328,
+        2448,
+        0
+      ],
+      "body_offset": 135339,
+      "body_size": 80,
+      "body_sha256": "e95431e7d30cbd7ba18336fe9c3ed5839ef13b9523832a534926cb4c01066479"
+    },
+    {
+      "map_id": "ED1",
+      "event_id": 3,
+      "rectangle": [
+        737,
+        834,
+        817,
+        995
+      ],
+      "destination": "ED1",
+      "point": [
+        2544,
+        1328,
+        0
+      ],
+      "body_offset": 135421,
+      "body_size": 80,
+      "body_sha256": "ee77264221f0978bfa3150e4ab16918d88e85cf796ecca1a5cba897d3d93e2d0"
+    },
+    {
+      "map_id": "ED1",
+      "event_id": 2,
+      "rectangle": [
+        2462,
+        1229,
+        2631,
+        1298
+      ],
+      "destination": "ED1",
+      "point": [
+        848,
+        912,
+        0
+      ],
+      "body_offset": 135503,
+      "body_size": 80,
+      "body_sha256": "b7ddc5ba76be3a3bd36564ff18e1c750f10e8d606199f2c384a826efe6b89d30"
+    },
+    {
+      "map_id": "ED1",
+      "event_id": 1,
+      "rectangle": [
+        1228,
+        2363,
+        1291,
+        2525
+      ],
+      "destination": "ED1",
+      "point": [
+        2768,
+        2064,
+        0
+      ],
+      "body_offset": 135585,
+      "body_size": 80,
+      "body_sha256": "3c6d549d99b7a3d8bec2f73b23a9687b86063c16f0890a7325355bcdf656face"
+    },
+    {
+      "map_id": "ED2",
+      "event_id": 2,
+      "rectangle": [
+        2647,
+        1965,
+        2744,
+        2139
+      ],
+      "destination": "ED2",
+      "point": [
+        1328,
+        2448,
+        0
+      ],
+      "body_offset": 135205,
+      "body_size": 80,
+      "body_sha256": "a157ef96d10e420bbeeaec86df66a5da80b6b4e18e869e38f407bc579b65a6e5"
+    },
+    {
+      "map_id": "ED2",
+      "event_id": 3,
+      "rectangle": [
+        1227,
+        2370,
+        1299,
+        2529
+      ],
+      "destination": "ED2",
+      "point": [
+        2768,
+        2064,
+        0
+      ],
+      "body_offset": 135287,
+      "body_size": 80,
+      "body_sha256": "c3aa4de026ef4dfde4f9252703626e7e7f3ecb5d68bbd41d1175a58af3b5e6a7"
+    },
+    {
+      "map_id": "ED2",
+      "event_id": 1,
+      "rectangle": [
+        745,
+        821,
+        816,
+        1007
+      ],
+      "destination": "ED2",
+      "point": [
+        2832,
+        1232,
+        0
+      ],
+      "body_offset": 135369,
+      "body_size": 80,
+      "body_sha256": "5fecc45c675ca6f5f382c3d8ac3f8d4d6b65f5d0bc72f6971d4b77c0f296badc"
+    },
+    {
+      "map_id": "ED2",
+      "event_id": 4,
+      "rectangle": [
+        2745,
+        1117,
+        2928,
+        1201
+      ],
+      "destination": "ED2",
+      "point": [
+        848,
+        912,
+        0
+      ],
+      "body_offset": 135451,
+      "body_size": 80,
+      "body_sha256": "da8385b36c34e7a552db333d15b6881515d03ae2e5dd9c0bfdbb670bd1500826"
+    },
+    {
+      "map_id": "I09",
+      "event_id": 13,
+      "rectangle": [
+        3992,
+        5737,
+        4109,
+        5862
+      ],
+      "destination": "I09",
+      "point": [
+        3376,
+        6704,
+        0
+      ],
+      "body_offset": 182962,
+      "body_size": 80,
+      "body_sha256": "60a6e96e864ac82088ed15c2d6ea868c0ed716f3161af0a0b70db3dd986ba893"
+    },
+    {
+      "map_id": "I09",
+      "event_id": 12,
+      "rectangle": [
+        5632,
+        3556,
+        5747,
+        3672
+      ],
+      "destination": "I09",
+      "point": [
+        4848,
+        2768,
+        0
+      ],
+      "body_offset": 183044,
+      "body_size": 80,
+      "body_sha256": "46cdf3bbf955ac0e49d093bd00b3842dcdb79a0635aa058a8c8b1f5729147546"
+    },
+    {
+      "map_id": "I10",
+      "event_id": 4,
+      "rectangle": [
+        2198,
+        2181,
+        2406,
+        2274
+      ],
+      "destination": "CRYPT",
+      "point": [
+        7728,
+        2000,
+        0
+      ],
+      "body_offset": 150639,
+      "body_size": 79,
+      "body_sha256": "ae2557f884a9ce5eb1c24ee67432a8d6a50f2ecccd52efa0277356a25816cf8d"
+    },
+    {
+      "map_id": "J08",
+      "event_id": 1,
+      "rectangle": [
+        5824,
+        1330,
+        5972,
+        1562
+      ],
+      "destination": "ND1",
+      "point": [
+        496,
+        528,
+        0
+      ],
+      "body_offset": 147288,
+      "body_size": 77,
+      "body_sha256": "166f878d1fc287e4d26bf658aaa20b1503235449d85eb8e77dce0fcc9969ad3d"
+    },
+    {
+      "map_id": "K07",
+      "event_id": 8,
+      "rectangle": [
+        1804,
+        3996,
+        1902,
+        4092
+      ],
+      "destination": "K07",
+      "point": [
+        2608,
+        6384,
+        0
+      ],
+      "body_offset": 184170,
+      "body_size": 80,
+      "body_sha256": "123a62d33496bd63aacbef30fd8bb7178f9d6223ee9c332c59f81309f93e520e"
+    },
+    {
+      "map_id": "K07",
+      "event_id": 9,
+      "rectangle": [
+        1803,
+        3274,
+        1900,
+        3371
+      ],
+      "destination": "K07",
+      "point": [
+        4368,
+        3760,
+        0
+      ],
+      "body_offset": 184252,
+      "body_size": 80,
+      "body_sha256": "d362884983b25b7d01a9d9fce6550e52c3ff3c1a1d5d695a97e1f6522730472a"
+    },
+    {
+      "map_id": "L09",
+      "event_id": 1,
+      "rectangle": [
+        3424,
+        2383,
+        3578,
+        2505
+      ],
+      "destination": "CD1",
+      "point": [
+        720,
+        752,
+        0
+      ],
+      "body_offset": 146906,
+      "body_size": 77,
+      "body_sha256": "810cff3b409bd0cf33c009a2d399f7dcad507c63b778563d8d931d9b964f7578"
+    },
+    {
+      "map_id": "L11",
+      "event_id": 3,
+      "rectangle": [
+        1564,
+        4180,
+        1720,
+        4355
+      ],
+      "destination": "ND2",
+      "point": [
+        624,
+        3344,
+        0
+      ],
+      "body_offset": 147211,
+      "body_size": 77,
+      "body_sha256": "32d6d7e8136da55ceff5167238861adaa0649c699f12bfc497d2ef012196df65"
+    },
+    {
+      "map_id": "L12",
+      "event_id": 6,
+      "rectangle": [
+        4408,
+        2894,
+        4471,
+        2979
+      ],
+      "destination": "L12",
+      "point": [
+        4592,
+        3408,
+        0
+      ],
+      "body_offset": 179160,
+      "body_size": 80,
+      "body_sha256": "0d8d59857c71a2d82094ab7009eadb9af10030a62a442a76964879d5cb4e16be"
+    },
+    {
+      "map_id": "L12",
+      "event_id": 5,
+      "rectangle": [
+        5834,
+        2463,
+        5881,
+        2546
+      ],
+      "destination": "L12",
+      "point": [
+        6352,
+        2288,
+        0
+      ],
+      "body_offset": 179242,
+      "body_size": 80,
+      "body_sha256": "ac3dd2457ee8546e29bc8c7126180e964d85bcde40560a0c68b659af1ac70680"
+    },
+    {
+      "map_id": "L12",
+      "event_id": 4,
+      "rectangle": [
+        2921,
+        1871,
+        2975,
+        1945
+      ],
+      "destination": "L12",
+      "point": [
+        2416,
+        1584,
+        0
+      ],
+      "body_offset": 179324,
+      "body_size": 80,
+      "body_sha256": "a025c2e45fa7deb42e9e4a31ee82efc90aea6121a1c5ee16f5fc3dbd19652d7a"
+    },
+    {
+      "map_id": "M07",
+      "event_id": 10,
+      "rectangle": [
+        6017,
+        5021,
+        6113,
+        5122
+      ],
+      "destination": "M07",
+      "point": [
+        6032,
+        4688,
+        0
+      ],
+      "body_offset": 160581,
+      "body_size": 80,
+      "body_sha256": "2a077cb96cdce16ff6c5788e28f25fc91d8fdb986abae067d7dd3154494a764a"
+    },
+    {
+      "map_id": "M07",
+      "event_id": 11,
+      "rectangle": [
+        4385,
+        6432,
+        4478,
+        6532
+      ],
+      "destination": "M07",
+      "point": [
+        4016,
+        6416,
+        0
+      ],
+      "body_offset": 160663,
+      "body_size": 80,
+      "body_sha256": "c7c2459e5d4f3f30ef89f744b7815c7e36172f689722038d9e835f6cd2f11272"
+    },
+    {
+      "map_id": "N06",
+      "event_id": 4,
+      "rectangle": [
+        4852,
+        4201,
+        4952,
+        4297
+      ],
+      "destination": "N06",
+      "point": [
+        4912,
+        2864,
+        0
+      ],
+      "body_offset": 163777,
+      "body_size": 80,
+      "body_sha256": "c1dfd356bcc69a33a9ad699367c23ac34a936e8a438b446ced6ec992fa80298b"
+    },
+    {
+      "map_id": "N06",
+      "event_id": 3,
+      "rectangle": [
+        3606,
+        4706,
+        3704,
+        4812
+      ],
+      "destination": "N06",
+      "point": [
+        3376,
+        5456,
+        0
+      ],
+      "body_offset": 163859,
+      "body_size": 80,
+      "body_sha256": "b83fad57ffc24276a0438bd5fd99fb65f89775969d48c97fa9243f13a4bdcdf5"
+    },
+    {
+      "map_id": "ND1",
+      "event_id": 0,
+      "rectangle": [
+        362,
+        4685,
+        514,
+        4836
+      ],
+      "destination": "ND1",
+      "point": [
+        3504,
+        3664,
+        0
+      ],
+      "body_offset": 173371,
+      "body_size": 80,
+      "body_sha256": "c6f645e01e2b8e0671cef4891156797d427db5dd297c9fc937509e83a2a09522"
+    },
+    {
+      "map_id": "ND1",
+      "event_id": 1,
+      "rectangle": [
+        4500,
+        3514,
+        4686,
+        3696
+      ],
+      "destination": "ND1",
+      "point": [
+        6288,
+        5168,
+        0
+      ],
+      "body_offset": 173453,
+      "body_size": 80,
+      "body_sha256": "e6f8a9bb8196e27fe10d27c8af9388ec7d91789db6e33118bb5098c15a3c527c"
+    },
+    {
+      "map_id": "ND1",
+      "event_id": 2,
+      "rectangle": [
+        278,
+        442,
+        423,
+        583
+      ],
+      "destination": "J08",
+      "point": [
+        5904,
+        1680,
+        0
+      ],
+      "body_offset": 173535,
+      "body_size": 77,
+      "body_sha256": "c2dee374531a411e09405fa9f177c0058c9f40ffe03f985a1921522b55504b4b"
+    },
+    {
+      "map_id": "ND2",
+      "event_id": 0,
+      "rectangle": [
+        2822,
+        2073,
+        2997,
+        2165
+      ],
+      "destination": "ND2",
+      "point": [
+        4304,
+        912,
+        0
+      ],
+      "body_offset": 146573,
+      "body_size": 80,
+      "body_sha256": "f37037d9846edf292f4bcd0956cb06499afb47ecc79e93cb64b1fdb0b24afb13"
+    },
+    {
+      "map_id": "ND2",
+      "event_id": 1,
+      "rectangle": [
+        4145,
+        793,
+        4277,
+        1017
+      ],
+      "destination": "ND2",
+      "point": [
+        2928,
+        2192,
+        0
+      ],
+      "body_offset": 146655,
+      "body_size": 80,
+      "body_sha256": "3c946789596a401c43db0e5e7fbd2806accabf170df199ea5cb09cdb70b1faca"
+    },
+    {
+      "map_id": "ND2",
+      "event_id": 2,
+      "rectangle": [
+        932,
+        5222,
+        1017,
+        5431
+      ],
+      "destination": "ND2",
+      "point": [
+        5264,
+        6864,
+        0
+      ],
+      "body_offset": 146737,
+      "body_size": 80,
+      "body_sha256": "410defd18a0f6f01555f365e0c9137b2c8f36cb81f930d5a84323571b9083253"
+    },
+    {
+      "map_id": "ND2",
+      "event_id": 3,
+      "rectangle": [
+        6207,
+        3115,
+        6302,
+        3320
+      ],
+      "destination": "ND2",
+      "point": [
+        6128,
+        5296,
+        0
+      ],
+      "body_offset": 146819,
+      "body_size": 80,
+      "body_sha256": "da58d6113b0309ee83a4ba654ee10e2eb203973454793e32103cc4a7010d3c1d"
+    },
+    {
+      "map_id": "ND2",
+      "event_id": 4,
+      "rectangle": [
+        5152,
+        6773,
+        5236,
+        6949
+      ],
+      "destination": "ND2",
+      "point": [
+        1040,
+        5328,
+        0
+      ],
+      "body_offset": 146901,
+      "body_size": 80,
+      "body_sha256": "5f2bf8acd827fe70fbd1ef6542cd8b27aa5fd1ce1fe2a4a00cb9036ba631b759"
+    },
+    {
+      "map_id": "ND2",
+      "event_id": 5,
+      "rectangle": [
+        5994,
+        5225,
+        6094,
+        5383
+      ],
+      "destination": "ND2",
+      "point": [
+        6352,
+        3216,
+        0
+      ],
+      "body_offset": 146983,
+      "body_size": 80,
+      "body_sha256": "a6d8efe6853da48b19107b3625716dccc917ef63b47c9cfc8462fe7a75033562"
+    },
+    {
+      "map_id": "ND2",
+      "event_id": 6,
+      "rectangle": [
+        402,
+        3230,
+        529,
+        3388
+      ],
+      "destination": "L11",
+      "point": [
+        1808,
+        4304,
+        0
+      ],
+      "body_offset": 147065,
+      "body_size": 77,
+      "body_sha256": "d1f46788ab5b3297f4be4b0024820be1a852ee207c83be6492c0c6e0a5d8aabb"
+    },
+    {
+      "map_id": "ND2",
+      "event_id": 7,
+      "rectangle": [
+        5321,
+        6016,
+        5432,
+        6177
+      ],
+      "destination": "L11",
+      "point": [
+        1808,
+        4304,
+        0
+      ],
+      "body_offset": 147144,
+      "body_size": 77,
+      "body_sha256": "628c25ea3052e66c4760367c6c9bca23b2ee7e1350e86cd331b80dbd6ddd774a"
+    },
+    {
+      "map_id": "OLD",
+      "event_id": 0,
+      "rectangle": [
+        2758,
+        3200,
+        3059,
+        3316
+      ],
+      "destination": "OLD",
+      "point": [
+        7056,
+        3344,
+        0
+      ],
+      "body_offset": 186425,
+      "body_size": 80,
+      "body_sha256": "9c311c998e4268038d5db5f0a7ab0465c52817235217d539755a4a17989b88b6"
+    },
+    {
+      "map_id": "OLD",
+      "event_id": 1,
+      "rectangle": [
+        6990,
+        3086,
+        7096,
+        3308
+      ],
+      "destination": "OLD",
+      "point": [
+        3088,
+        3248,
+        0
+      ],
+      "body_offset": 186507,
+      "body_size": 80,
+      "body_sha256": "92c12d3913cc4acc984b442ac3d913edb8ec4368ac25d63e1f85af84b8fd67f7"
+    },
+    {
+      "map_id": "OLD",
+      "event_id": 2,
+      "rectangle": [
+        4800,
+        313,
+        4912,
+        444
+      ],
+      "destination": "OLD",
+      "point": [
+        7344,
+        4752,
+        0
+      ],
+      "body_offset": 186589,
+      "body_size": 80,
+      "body_sha256": "5aab2bfefd8c87cc354ce1802288237f7122b6978245ac2961779f0b3cd80d00"
+    },
+    {
+      "map_id": "OLD",
+      "event_id": 3,
+      "rectangle": [
+        7167,
+        4680,
+        7305,
+        4793
+      ],
+      "destination": "OLD",
+      "point": [
+        4848,
+        464,
+        0
+      ],
+      "body_offset": 186671,
+      "body_size": 80,
+      "body_sha256": "93097612dc12c28c070a71185e8d0998ecc353608668e6aeee5317b88d60a591"
+    },
+    {
+      "map_id": "OLD",
+      "event_id": 4,
+      "rectangle": [
+        7068,
+        6092,
+        7229,
+        6199
+      ],
+      "destination": "OLD",
+      "point": [
+        2448,
+        5648,
+        0
+      ],
+      "body_offset": 186753,
+      "body_size": 80,
+      "body_sha256": "0c628b7949a5a8f023e10740725acaaace7db62dd4067d08616f39444ef7b9a2"
+    },
+    {
+      "map_id": "OLD",
+      "event_id": 7,
+      "rectangle": [
+        692,
+        717,
+        921,
+        889
+      ],
+      "destination": "A14",
+      "point": [
+        2256,
+        5552,
+        0
+      ],
+      "body_offset": 186979,
+      "body_size": 77,
+      "body_sha256": "06bb4b7edaaf5921747490e51acb0c54af4435b3ef22ac0de5fd0870d3d36537"
+    },
+    {
+      "map_id": "OLD",
+      "event_id": 8,
+      "rectangle": [
+        2366,
+        5411,
+        2484,
+        5603
+      ],
+      "destination": "OLD",
+      "point": [
+        7312,
+        6160,
+        0
+      ],
+      "body_offset": 187058,
+      "body_size": 80,
+      "body_sha256": "ab0af3bc899edeb10d85c78ec2d4db450afa1c83690198ece7da872256e6df95"
+    }
+  ]
+}

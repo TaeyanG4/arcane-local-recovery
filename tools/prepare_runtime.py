@@ -1,4 +1,4 @@
-"""Build an isolated, reversible Arcane client for local restoration work."""
+"""Version 2.12.0: native map dungeon entrances and directed portal overlay."""
 from _bootstrap import ROOT
 from pathlib import Path
 import hashlib
@@ -12,13 +12,47 @@ from arcane.client_input_patch import apply_input_patch, verify_input_patch
 from arcane.client_dialog_patch import apply_dialog_patch, verify_dialog_patch, verify_native_off
 from arcane.client_arrival_patch import apply_arrival_patch, verify_arrival_patch, verify_arrival_off
 from arcane.client_shop_patch import apply_shop_patch, verify_shop_patch, verify_shop_off
+from arcane.client_sell_patch import apply_sell_patch, verify_sell_patch
+from arcane.client_potion_patch import apply_potion_patch, verify_potion_patch
+from arcane.client_position_patch import apply_position_patch, verify_position_patch
+from arcane.client_projectile_patch import apply_projectile_patch, verify_projectile_patch
+from arcane.client_arrow_patch import apply_arrow_patch, verify_arrow_patch
+from arcane.client_loot_shop_patch import apply_loot_shop_patch, verify_loot_shop_patch
+from arcane.client_vitals_patch import apply_vitals_patch, verify_vitals_patch
+from arcane.client_image import verify_windows_image_bytes
 
 SOURCE = ROOT / 'inspection/extracted/Program_Executable_Files'
 RUNTIME = ROOT / 'runtime'
 ASSET_DIRS = ('client', 'field', 'font', 'Music', 'sound', 'sprite', 'tile')
 
 
-def build_client(original, native_dialogue=True, arrival=True, shop=True):
+def build_client(original, native_dialogue=True, arrival=True, shop=True, sell=None, potions=None, positions=None, projectiles=None, arrows=None, loot_shop=None, regional=None, vitals=None):
+    arrival = native_dialogue and arrival
+    shop = arrival and shop
+    sell = shop if sell is None else sell
+    if sell and not shop:
+        raise ValueError('Native sale requires native shop, arrival and dialogue')
+    potions = sell if potions is None else potions
+    if potions and not sell:
+        raise ValueError('Dual potions require native sale, shop, arrival and dialogue')
+    positions = potions if positions is None else positions
+    if positions and not potions:
+        raise ValueError('Position reports require the dual-potion client')
+    projectiles = positions if projectiles is None else projectiles
+    if projectiles and not positions:
+        raise ValueError('Projectile control requires position reports')
+    arrows = projectiles if arrows is None else arrows
+    if arrows and not projectiles:
+        raise ValueError('Arrow control requires projectile control')
+    loot_shop = arrows if loot_shop is None else loot_shop
+    if loot_shop and not arrows:
+        raise ValueError('Loot sale requires arrow control')
+    regional = loot_shop if regional is None else regional
+    if regional and not loot_shop:
+        raise ValueError('Regional hunting requires loot sale')
+    vitals = regional if vitals is None else vitals
+    if vitals and not regional:
+        raise ValueError('Creature vitals require regional hunting')
     if hashlib.sha256(original).hexdigest() != 'ec18c52895e2726bd4619ed3ced517f9d8813d6615d6007fe2b51100902c3f6a':
         raise RuntimeError('Original Main.exe does not match the audited build')
     data = bytearray(original)
@@ -52,6 +86,24 @@ def build_client(original, native_dialogue=True, arrival=True, shop=True):
             if shop:
                 shop_details=apply_shop_patch(data,patch)
                 verify_shop_patch(data)
+                if sell:
+                    sell_details=apply_sell_patch(data,patch)
+                    verify_sell_patch(data)
+                    if potions:
+                        potion_details=apply_potion_patch(data,patch)
+                        verify_potion_patch(data)
+                        if positions:
+                            position_details=apply_position_patch(data,patch)
+                            verify_position_patch(data)
+                            if projectiles:
+                                projectile_details=apply_projectile_patch(data,patch)
+                                verify_projectile_patch(data)
+                                if arrows:
+                                    arrow_details=apply_arrow_patch(data,patch)
+                                    verify_arrow_patch(data)
+                                    if loot_shop:
+                                        loot_details=apply_loot_shop_patch(data,patch,regional=regional)
+                                        verify_loot_shop_patch(data,regional=regional)
             else:
                 verify_shop_off(data)
         else:
@@ -59,7 +111,10 @@ def build_client(original, native_dialogue=True, arrival=True, shop=True):
     else:
         verify_native_off(data)
 
-    return bytes(data), dict(original_sha256=hashlib.sha256(original).hexdigest(), patched_sha256=hashlib.sha256(data).hexdigest(), native_dialogue=native_dialogue, arrival=arrival, shop=shop, arrival_details=arrival_details if arrival else None, shop_details=shop_details if shop else None, patches=patches)
+    if vitals:
+        vitals_details = apply_vitals_patch(data, patch)
+        verify_vitals_patch(data)
+    return bytes(data), dict(original_sha256=hashlib.sha256(original).hexdigest(), patched_sha256=hashlib.sha256(data).hexdigest(), native_dialogue=native_dialogue, arrival=arrival, shop=shop, sell=sell, potions=potions, positions=positions, projectiles=projectiles, arrows=arrows, loot_shop=loot_shop, regional=regional, vitals=vitals, arrival_details=arrival_details if arrival else None, shop_details=shop_details if shop else None, sell_details=sell_details if sell else None, potion_details=potion_details if potions else None, position_details=position_details if positions else None, projectile_details=projectile_details if projectiles else None, arrow_details=arrow_details if arrows else None, loot_details=loot_details if loot_shop else None, vitals_details=vitals_details if vitals else None, patches=patches)
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
@@ -69,6 +124,14 @@ def main(argv=None):
                         default=ROOT/'tools/cnc-ddraw-7.1.0.0/ddraw.dll')
     parser.add_argument('--check', action='store_true', help='Validate and build in memory only')
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--regional-off', action='store_true', help='Use the previous loot sale image without regional hunting')
+    mode.add_argument('--vitals-off', action='store_true', help='Use the previous regional image without creature maximum-HP metadata')
+    mode.add_argument('--loot-shop-off', action='store_true', help='Use the accepted arrow image without James loot sale')
+    mode.add_argument('--arrows-off', action='store_true', help='Use the accepted PFX1 image without NPC arrow control')
+    mode.add_argument('--projectiles-off', action='store_true', help='Use the accepted position-report client without projectile control')
+    mode.add_argument('--positions-off', action='store_true', help='Use the accepted arrival-only HP/MP purchase and sale client')
+    mode.add_argument('--mp-shop-off', action='store_true', help='Use the accepted HP-only purchase and sale client')
+    mode.add_argument('--sell-off', action='store_true')
     mode.add_argument('--shop-off', action='store_true')
     mode.add_argument('--arrival-off', action='store_true')
     mode.add_argument('--native-off', action='store_true')
@@ -83,12 +146,20 @@ def main(argv=None):
     native = not args.native_off
     arrival = native and not args.arrival_off
     shop = arrival and not args.shop_off
-    data, manifest = build_client((source/'Main.exe').read_bytes(), native, arrival, shop)
+    sell = shop and not args.sell_off
+    potions = sell and not args.mp_shop_off
+    positions = potions and not args.positions_off
+    projectiles = positions and not args.projectiles_off
+    arrows = projectiles and not args.arrows_off
+    loot_shop = arrows and not args.loot_shop_off
+    regional = loot_shop and not args.regional_off
+    data, manifest = build_client((source/'Main.exe').read_bytes(), native, arrival, shop, sell, potions, positions, projectiles, arrows, loot_shop, regional, regional and not args.vitals_off)
+    verify_windows_image_bytes(data)
     manifest.update(wrapper_sha256=hashlib.sha256(args.wrapper.read_bytes()).hexdigest(),
                     wrapper_source='https://github.com/FunkyFr3sh/cnc-ddraw/releases/tag/v7.1.0.0')
     if args.check:
         print(json.dumps(manifest, indent=2))
-        print('Check OK. No files changed and no game started.')
+        print('Check OK. Runtime unchanged and no game started.')
         return 0
     # Keep an unmodified original for the native regression suite.
     if source != SOURCE.resolve():

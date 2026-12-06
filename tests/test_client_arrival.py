@@ -1,4 +1,4 @@
-"""Isolated original x86 and disposable-save checks for the arrival bridge."""
+"""Version 1.1.0: original arrival ABI and every supported runtime layout."""
 
 import contextlib
 import io
@@ -156,11 +156,26 @@ class ClientArrivalTests(unittest.TestCase):
         verify_dialog_patch(runtime)
         verify_arrival_patch(runtime, require_fingerprint=True)
         import hashlib
-        self.assertEqual(hashlib.sha256(runtime).hexdigest(), SHOP_SHA256)
+        from arcane.client_potion_patch import BASE_SHA256, POTION_SHA256, CODE_SIZE
+        from arcane.client_position_patch import POSITION_SHA256
+        from arcane.client_projectile_patch import PROJECTILE_SHA256
+        from arcane.client_arrow_patch import ARROW_SHA256
+        from arcane.client_loot_shop_patch import LOOT_SHA256, REGIONAL_SHA256
+        from arcane.client_vitals_patch import VITALS_SHA256
+        digest=hashlib.sha256(runtime).hexdigest()
+        sections={BASE_SHA256:10,POTION_SHA256:11,POSITION_SHA256:13,
+                  PROJECTILE_SHA256:15,ARROW_SHA256:17,LOOT_SHA256:18,REGIONAL_SHA256:18,
+                  VITALS_SHA256:20}
+        self.assertIn(digest,sections)
         pe = pefile.PE(data=runtime)
-        self.assertEqual([(s.Name.rstrip(b'\0'), s.Characteristics) for s in pe.sections[-2:]],
-                         [(b'.shpc', 0x60000020), (b'.shpd', 0xC0000040)])
-        self.assertEqual(len(pe.get_memory_mapped_image()), 0x1A8000)
+        self.assertEqual([(s.Name.rstrip(b'\0'), s.Characteristics) for s in pe.sections[8:10]],
+                         [(b'.selc', 0x60000020), (b'.seld', 0xC0000040)])
+        from arcane.client_sell_patch import STATE_RVA as SELL_STATE, STATE_SIZE
+        extra=CODE_SIZE if digest!=BASE_SHA256 else 0
+        extra+=max(0,sections[digest]-11)*SECTION_SIZE
+        if digest in (LOOT_SHA256,REGIONAL_SHA256,VITALS_SHA256):extra+=SECTION_SIZE  # .lotc reserves two pages
+        self.assertEqual(len(pe.sections),sections[digest])
+        self.assertEqual(len(pe.get_memory_mapped_image()), SELL_STATE+STATE_SIZE+extra)
 
     def test_normal_arrival_and_idle_from_full_native_player(self):
         result = movement_result('normal', 64)

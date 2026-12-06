@@ -28,20 +28,21 @@ def patched_image():
 
 
 class InputFixture:
-    def __init__(self,native_release=False,native_field_poll=False,native_tick=False,native_buttons=False):
-        self.c=NativeCodec(); c=self.c
+    def __init__(self,native_release=False,native_field_poll=False,native_tick=False,native_buttons=False,
+                 *,codec=None,api_base=0x50df00,scratch=BUF+0x100,native_chat=False,native_mfc=False):
+        self.c=codec if codec is not None else NativeCodec(); c=self.c
         _,edits=patched_image()
         for offset,value in edits:c.uc.mem_write(0x400000+offset,value)
         _,self.labels=input_code()
         self.dispatched=[]; self.ticks=[]; self.visible=True
         self.capture=0; self.active=MAIN_HWND; self.keys={1:0,2:0}; self.released=0
         c.put(0x58ccc4,OBJ); c.put(0x582cd8,MAIN_HWND); c.put(OBJ+0x1c,FIELD_HWND)
-        c.put(0x5847fc,BUF+0x100); c.put(BUF+0x100,BUF+0x200)
-        c.put(BUF+0x274,0x50dfe0)
+        c.put(0x5847fc,scratch); c.put(scratch,scratch+0x100)
+        c.put(scratch+0x174,api_base+0xe0)
         c.put(0x5834b4,0); c.put(0x5833d0,0); c.put(0x5833e0,0); c.put(0x58ccc0,0)
         c.put(0x583d14,BUF+0x1000)
         for i,iat in enumerate((0x50e554,0x50e574,0x50e570,0x50e4b8,0x50e544,0x50e620)):
-            address=0x50df00+i*0x10
+            address=api_base+i*0x10
             c.put(iat,address)
             def api(uc,pc,size,unused,iat=iat):
                 sp=uc.reg_read(UC_X86_REG_ESP)
@@ -59,6 +60,7 @@ class InputFixture:
             msg,flags,point=(c.get(sp+i) for i in (4,8,12))
             xy=struct.unpack('<hh',struct.pack('<I',point))
             self.dispatched.append((this,msg,flags,xy))
+            if native_mfc:return  # Observe, then run the original message map.
             if this==OBJ and ((native_release and msg in (0x202,0x205)) or
                               (native_buttons and msg in (0x201,0x202,0x204,0x205))):
                 # MFC's POINT by-value handler ABI expands LPARAM to x/y DWORDs.
@@ -67,8 +69,9 @@ class InputFixture:
                                                0x204:0x4bc850,0x205:0x4bcf50}[msg])
             else:c.ret(12,17)
         c.uc.hook_add(UC_HOOK_CODE,dispatch,begin=0x4efc37,end=0x4efc37)
-        c.uc.hook_add(UC_HOOK_CODE,lambda *args:c.ret(12),begin=0x425ae0,end=0x425ae0)
-        c.uc.hook_add(UC_HOOK_CODE,lambda *args:c.ret(12),begin=0x50dfe0,end=0x50dfe0)
+        if not native_chat:
+            c.uc.hook_add(UC_HOOK_CODE,lambda *args:c.ret(12),begin=0x425ae0,end=0x425ae0)
+        c.uc.hook_add(UC_HOOK_CODE,lambda *args:c.ret(12),begin=api_base+0xe0,end=api_base+0xe0)
         if not native_field_poll:
             c.uc.hook_add(UC_HOOK_CODE,lambda *args:c.ret(0),begin=0x4bc8f0,end=0x4bc8f0)
         def tick(*args):
@@ -95,6 +98,9 @@ class ClientInputTests(unittest.TestCase):
             self.assertTrue(section.Characteristics&0x20000000)
         self.assertEqual(len(data),(ROOT/'inspection/extracted/Program_Executable_Files/Main.exe').stat().st_size)
         self.assertEqual(struct.unpack_from('<I',data,0xc10bb)[0],0x58000000)
+        self.assertEqual(data[0xc10cb:0xc10cd],bytes.fromhex('6a00'))
+        stale=bytearray(data);stale[0xc10cc]=1
+        with self.assertRaises(ValueError):verify_input_patch(stale)
         data[0xc16dd]=0x90
         with self.assertRaises(ValueError):verify_input_patch(data)
         with self.assertRaises(ValueError):verify_input_patch((ROOT/'inspection/extracted/Program_Executable_Files/Main.exe').read_bytes())

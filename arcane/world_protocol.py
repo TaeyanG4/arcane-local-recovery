@@ -17,7 +17,7 @@ DAGGER_ITEM = 50  # Original dagger, EQP_WEAPON slot 16.
 USE_ITEM_ACTION = 4
 UNASSIGNED_ID = 0x7fffffff
 NATIVE_MENU_KEYS = frozenset(('임무 수락','임무 납품','버클러 보상','대거 보상','모험 안내',
-                              '포션 거래 안내','포션 구입','재료 판매 안내','잡화상 안내'))
+                              '포션 거래 안내','포션 구입','재료 판매 안내','닭고기 판매','잡화상 안내'))
 NATIVE_EXIT_SOURCE = 'void main(){Exit();}'
 
 
@@ -45,7 +45,11 @@ def parse_creation(payload):
 def player_fields(character, npc=False):
     a = character['appearance']
     creature = character.get('creature', 220 + a[4])
-    values = {0x20: creature, 0x22:170 if npc and character['hp']==0 else 30, 0x24:0,
+    # Original direction-zero death endpoints, compared with native full/live
+    # readers and frame refresh (D-A-117). Match the Rust presentation contract.
+    dead = npc and character['hp'] == 0
+    corpse_frame = {150:9, 161:13, 162:9, 181:13, 201:5, 205:5, 209:6}.get(creature,0)
+    values = {0x20: creature, 0x22:170 if dead else 30, 0x24:corpse_frame if dead else 0,
               0x4:character['x'], 0x8:character['y'], 0xc:character['z'],
               0x48:character['object_id'], 0x66:character['hp'], 0x6a:0,
               0x3d0d:int(npc), 0x3fa0:character['battle_mode'],
@@ -260,7 +264,8 @@ def native_menu_open(player_id,npc_id,action_key):
 
 def native_menu_body(player_id,npc_id,key,token=None,notice=None,source=None):
     if source is not None:
-        if token is not None or source!='void main(){DoBuy();}' or key!='포션 구입':
+        if token is not None or (key,source) not in (
+                ('포션 구입','void main(){DoBuy();}'),('닭고기 판매','void main(){DoSell();}')):
             raise ProtocolError('unsupported native shop body')
     elif token is None:
         source=NATIVE_EXIT_SOURCE

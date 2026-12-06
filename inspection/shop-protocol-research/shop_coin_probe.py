@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from native_codec import NativeCodec, OBJ, ARC, BUF
+from native_codec import NativeCodec, OBJ, ARC, BUF, STACK
 from shop_refresh_probe import prepare, apply_stock, stock_wire, STOCK_ID, NPC, EVENT
 from test_native_inventory import NativeInventoryTests
 from test_native_protocol import NativeProtocolTests
@@ -26,7 +26,7 @@ from unicorn.x86_const import (UC_X86_REG_EBX, UC_X86_REG_ECX, UC_X86_REG_EIP,
                                UC_X86_REG_ESI, UC_X86_REG_ESP)
 
 
-def sender_boundary(c):
+def sender_boundary(c,allow_stack_send=False):
     """Use original request constructors/writers, replacing only MFC I/O and transport."""
     state = {"archive": None, "sent": [], "visits": []}
 
@@ -58,7 +58,7 @@ def sender_boundary(c):
     def send(uc, pc, size, unused):
         sp = uc.reg_read(UC_X86_REG_ESP)
         source, count, flag = (c.get(sp + offset) for offset in (4, 8, 12))
-        assert source == BUF and flag == 1
+        assert (source == BUF or allow_stack_send and STACK<=source<STACK+0x100000-count) and flag == 1
         state["sent"].append(bytes(uc.mem_read(source, count)))
         c.ret(12, 1)
 
@@ -71,7 +71,7 @@ def sender_boundary(c):
     c.uc.hook_add(UC_HOOK_CODE, archive, begin=0x4F51A7, end=0x4F51A7)
     c.uc.hook_add(UC_HOOK_CODE, length, begin=0x4EDB98, end=0x4EDB98)
     hook(0x4F5FE1, 0, BUF)
-    c.uc.hook_add(UC_HOOK_CODE, send, begin=0x432900, end=0x432900)
+    state['transport_hook']=c.uc.hook_add(UC_HOOK_CODE, send, begin=0x432900, end=0x432900)
     return state
 
 

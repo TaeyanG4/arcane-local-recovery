@@ -354,6 +354,12 @@ class CombatWorldTests(unittest.TestCase):
 
 class CombatSessionTests(unittest.TestCase):
     def test_tcp_kill_manual_loot_and_restart_uses_saved_claim(self):
+        self.check_tcp_region('K07')
+
+    def test_tcp_l12_kill_manual_loot_and_restart_uses_saved_claim(self):
+        self.check_tcp_region('L12')
+
+    def check_tcp_region(self,map_id):
         with tempfile.TemporaryDirectory() as folder:
             path=Path(folder)/'tcp.sqlite3'; logs=[]; server=None; sockets=[]
             def enter(active):
@@ -367,8 +373,11 @@ class CombatSessionTests(unittest.TestCase):
             try:
                 server=create_server(port=0,logger=logs.append,save_path=path)
                 c=server.store.create(0,'TCPFighter',APPEARANCE)
+                if map_id=='L12':
+                    with server.store.connect() as db:
+                        db.execute("UPDATE characters SET map='L12',x=4688,y=3136 WHERE id=?",(c['id'],))
                 sock,_=enter(server)
-                target=server.store.load_encounters(c['id'],'K07')[0]
+                target=server.store.load_encounters(c['id'],map_id)[0]
                 with server.store.connect() as db:
                     db.execute('UPDATE encounters SET hp=5 WHERE wire_id=?',(target['wire_id'],))
                 sock.sendall(frame(b'#',target_action(1,target['wire_id'])))
@@ -377,7 +386,7 @@ class CombatSessionTests(unittest.TestCase):
                 receive_wire(sock)
                 saved=server.store.get(0)
                 self.assertFalse(any(row['definition_id']==135 for row in saved['items']))
-                corpse=server.store.load_corpses(c['id'],'K07',0)[0]
+                corpse=server.store.load_corpses(c['id'],map_id,0)[0]
                 loot=corpse['loot_wire_id']
                 sock.sendall(frame(b'#',struct.pack('<II',0x32c,corpse['wire_id'])))
                 self.assertIn(struct.pack('<IB',corpse['wire_id'],0x46),receive_wire(sock))
@@ -395,7 +404,7 @@ class CombatSessionTests(unittest.TestCase):
                 self.assertIn(struct.pack('<IHH',meat['wire_id'],135,1),entry)
                 self.assertEqual(server.store.get(0)['kills'],1)
                 self.assertNotIn(target['wire_id'],[row['wire_id'] for row in
-                    server.store.load_encounters(c['id'],'K07') if row['state']=='alive'])
+                    server.store.load_encounters(c['id'],map_id) if row['state']=='alive'])
             finally:
                 for s in sockets:s.close()
                 if server is not None:

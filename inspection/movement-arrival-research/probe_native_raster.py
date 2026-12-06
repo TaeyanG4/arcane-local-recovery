@@ -20,7 +20,9 @@ from probe_entry_candidates import TileMetadata, read_tiles
 
 
 class RasterProbe:
-    def __init__(self, codec=None):
+    def __init__(self, codec=None, *, instruction_budget=20_000_000, seconds=30):
+        if not 1 <= instruction_budget <= 500_000_000 or not 0 < seconds <= 600:
+            raise ValueError('invalid native raster probe budget')
         self.c = codec if codec is not None else NativeCodec()
         self.c.uc.mem_map(0x1600000, 0x400000)
         self.c.uc.mem_map(0x1a00000, 0x400000)
@@ -33,7 +35,8 @@ class RasterProbe:
         self.first = 0x2300000
         self.second = 0x2700000
         self.instructions = 0
-        self.deadline = time.monotonic() + 30
+        self.instruction_budget = instruction_budget
+        self.deadline = time.monotonic() + seconds
         self.c.uc.hook_add(UC_HOOK_CODE, self.count)
 
         def offset_rect(uc, _pc, _size, _unused):
@@ -48,7 +51,7 @@ class RasterProbe:
 
     def count(self, uc, pc, _size, _unused):
         self.instructions += 1
-        if self.instructions > 20_000_000 or time.monotonic() > self.deadline:
+        if self.instructions > self.instruction_budget or time.monotonic() > self.deadline:
             raise RuntimeError(f"probe budget at {pc:#x}: {self.instructions} instructions")
 
     def call(self, pc, this, args):
@@ -59,7 +62,7 @@ class RasterProbe:
         self.c.uc.reg_write(UC_X86_REG_ESP, sp)
         self.c.uc.reg_write(UC_X86_REG_ECX, this)
         self.c.uc.emu_start(pc, STOP, timeout=max(1, int((self.deadline - time.monotonic()) * 1_000_000)),
-                            count=max(1, 20_000_000 - self.instructions))
+                            count=max(1, self.instruction_budget - self.instructions))
         if self.c.uc.reg_read(UC_X86_REG_EIP) != STOP:
             raise RuntimeError(f"native call stopped at {self.c.uc.reg_read(UC_X86_REG_EIP):#x}")
         return self.c.uc.reg_read(UC_X86_REG_EAX) & 0xff

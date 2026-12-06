@@ -9,15 +9,28 @@ from arcane.world_protocol import UNASSIGNED_ID, batch, event, health, live_item
 
 
 class NativeInventoryTests(unittest.TestCase):
-    def fixture(self,container,slot):
+    def fixture(self,container,slot,definition=191,quantity=1):
         from unicorn import UC_HOOK_CODE
         character=test_native_protocol.NativeProtocolTests().character()
         map_id=map_item_id(character); potion_id=100_000_000
         character['items']=[dict(wire_id=map_id,definition_id=803,quantity=1,
                                  container=0,slot=0),
-                            dict(wire_id=potion_id,definition_id=191,quantity=1,
+                            dict(wire_id=potion_id,definition_id=definition,quantity=quantity,
                                  container=container,slot=slot)]
-        c=NativeCodec(); c.read_player(serialize_player(character))
+        if definition == 193:
+            # The preserved Python v21 serializer deliberately predates MP
+            # inventory. Read the production Rust wire into the original code.
+            import json, os, subprocess
+            from pathlib import Path
+            binary=Path(__file__).resolve().parents[1]/'arcane/rust/target/debug/arcane-compat.exe'
+            result=subprocess.run([str(binary)],input=json.dumps(dict(op='player',character=character,preview=False))+'\n',
+                text=True,encoding='utf-8',capture_output=True,timeout=15,
+                creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+            self.assertEqual(result.returncode,0,result.stderr)
+            wire=bytes.fromhex(json.loads(result.stdout)['ok'])
+        else:
+            wire=serialize_player(character)
+        c=NativeCodec(); c.read_player(wire)
         test_client_identity.ClientIdentityTests().registry_fixture(c)
         bag=c.get(OBJ+0x40c8); quick=c.get(OBJ+0x4298)
         item=c.get((bag if container==0 else quick)+slot*4)
@@ -131,6 +144,23 @@ class NativeInventoryTests(unittest.TestCase):
                 self.assertEqual(pointers.count(item),1)
                 self.assertEqual(int.from_bytes(c.uc.mem_read(item+0x9c,2),'little'),5)
                 self.assertEqual(tuple(c.get(ui+offset) for offset in (0x12e8,0x12f0,0x1800)),(0,0,0))
+
+    def test_gui_origin_byte_moves_whole_hp_and_mp_without_duplicates(self):
+        for definition in (191,193):
+            for quantity in range(1,6):
+                with self.subTest(definition=definition,quantity=quantity):
+                    c,player,ui,item,_,oid,bag,quick=self.fixture(0,41,definition,quantity)
+                    for source,destination,slot,expected in ((1,2,1,quick+4),(2,0,0,bag+4)):
+                        c.put(ui+0x1800,item)
+                        self.dispatch(c,player,[event(player,0x20,struct.pack('<IIIII',oid,oid,definition,quantity,player))])
+                        # Original429d10: UI+f4 is bag0/equipment1/quick2.
+                        origin=0 if source==1 else 2
+                        self.dispatch(c,player,[event(player,0x0e,struct.pack('<IIBBBB',oid,UNASSIGNED_ID,origin,destination,slot,source))])
+                        self.assertEqual(c.get(expected),item)
+                        pointers=[c.get(bag+i*4) for i in range(42)]+[c.get(quick+i*4) for i in range(21)]
+                        self.assertEqual(pointers.count(item),1)
+                        self.assertEqual(int.from_bytes(c.uc.mem_read(item+0x9c,2),'little'),quantity)
+                        self.assertEqual(tuple(c.get(ui+offset) for offset in (0x12e8,0x12f0,0x1800)),(0,0,0))
 
     def test_original_event21_adds_one_meat_without_changing_map_or_potion(self):
         from unicorn import UC_HOOK_CODE

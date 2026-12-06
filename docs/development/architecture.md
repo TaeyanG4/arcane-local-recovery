@@ -1,12 +1,14 @@
 # 코드 구조
 
-원본 클라이언트는 보존된 Windows x86 실행 파일입니다. 서버 소스가 남아 있지 않아 로컬 서버의 동작을 Python으로 재구성했습니다. 렌더러를 Python으로 다시 만든 구조가 아닙니다.
+원본 클라이언트는 보존된 Windows x86 실행 파일이며 화면·소리·입력을 담당합니다. 서버 소스가 남아 있지 않아 로컬 서버를 재구성했고, 현재 기본 실행 서버는 Rust입니다. Python v21 구현은 동등성 비교 기준으로 보존합니다.
 
 ```mermaid
 flowchart LR
-  C[원본 Windows 클라이언트와 호환 패치] <-->|127.0.0.1 TCP| P[프레임·이벤트 프로토콜]
-  P <--> W[로컬 월드·세션]
-  W --> S[원자 저장 서비스]
+  L[Python 실행·설정 도구] --> C[원본 Windows 클라이언트와 호환 패치]
+  L --> P[Rust 프레임·이벤트 프로토콜]
+  C <-->|127.0.0.1 TCP| P
+  P <--> W[Rust 로컬 월드·세션]
+  W --> S[Rust 원자 저장 서비스]
   S --> D[(SQLite)]
   W --> F[지도·진입점 카탈로그]
   T[Unicorn · 임시 DB · loopback 검사] -.-> P
@@ -17,19 +19,18 @@ flowchart LR
 
 | 파일 | 책임 |
 | --- | --- |
-| `launch_local.py` | 패치 확인, 서버 시작, 게임 실행, 종료 시 저장 |
-| `local_probe.py` | TCP listener, 로그인·세션, 프로토콜 요청 라우팅. 과거 이름을 유지하지만 현재 서버 진입부 |
-| `arcane_protocol.py` | 프레임·아카이브·로그인 기본 형식 |
-| `world_protocol.py`, `shop_protocol.py` | 원본 월드·상점 이벤트 직렬화 |
-| `local_world.py` | ready/지도 이동/전투/아이템/NPC 상호작용 상태 |
-| `character_store.py` | SQLite schema·이관·revision·아이템 소유권·원자 거래 |
-| `field_catalog.py` | 지도 목록, 연결·범위·도착 후보 |
-| `skill_rules.py` | 확인한 성장식과 명시적 로컬 스킬 정책 |
+| `launch_local.py`, `rust_server.py` | 패치 확인, Rust release 빌드·준비 확인, 게임/서버 시작·종료·오류 감시 |
+| `rust/src/main.rs`, `server.rs` | 실행 진입부·TCP listener·로그인·슬롯 소유·세션 수명 |
+| `rust/src/wire.rs`, `world.rs`, `menu.rs`, `shop.rs` | 원본 프레임·아카이브·월드·NPC/상점 이벤트 직렬화 |
+| `rust/src/local.rs`, `local/` | READY·이동·전투·아이템·NPC 상호작용 상태 |
+| `rust/src/store.rs`, `store/` | SQLite 저장·백업·이관·소유권·원자 거래 |
+| `rust/src/fields.rs`, `rules.rs` | 지도·도착 후보·성장식과 명시적 로컬 정책 |
+| `local_probe.py`, `local_world.py`, `character_store.py` 등 | Python v21 비교 기준·원본 분석 및 검사 지원 |
 | `client_*_patch.py` | 입력·대화·도착·상점의 해시 검증된 실행 복사본 패치 |
 | `client_window.py`, `display_settings.py` | 실행 창 복구와 4:3 확대 설정 |
 | `data/` | 재현에 필요한 JSON 정의·출처·버전 고정 데이터 |
 
-실행 코드의 import는 `arcane.*`를 사용합니다. 이 프로젝트는 현재 **소스 체크아웃에서 실행**하는 방식이며, wheel 설치나 다른 폴더에 설치하는 패키지 배포는 지원 범위가 아닙니다.
+Python 도구의 import는 `arcane.*`를 사용합니다. 이 프로젝트는 현재 **소스 체크아웃에서 실행**하는 방식이며, wheel 설치나 별도 완성형 설치 패키지 배포는 지원 범위가 아닙니다.
 
 ## 검사와 원본 경계 분석
 
@@ -46,4 +47,16 @@ flowchart LR
 - 실제 저장은 테스트 fixture가 아닙니다. schema 변경은 이전 데이터 보존과 실패 롤백을 함께 검사합니다.
 - 원본 자산의 존재만으로 배치·서버 규칙·플레이 가능성을 입증했다고 보지 않습니다.
 
-`local_world.py`와 `character_store.py`는 아직 큰 모듈입니다. 이번 정리는 경로·책임·실행 절차를 분명히 하는 범위이며, 후속 시스템 분해는 동작별 회귀를 유지하며 진행할 과제입니다.
+Rust의 월드·저장 서비스는 동작별 하위 모듈로 나눕니다. 큰 Python v21 모듈은 비교 기준으로 보존하며, 후속 게임 기능은 Rust에서 구현합니다.
+
+## 장기 언어 선택
+
+2026-12-04 사용자 지시에 따라 실행 서버를 `arcane/rust/`로 전환했습니다. Python v21은 동등성 검사와 원본 분석 기준으로 보존합니다. 구버전 백업·저장 이관과 기본 실행기 연결을 포함한 [전환 현황](rust-migration.md)에 지원 범위와 검사를 기록합니다. 실제 플레이 확인과 후속 콘텐츠 복원은 계속 남아 있습니다.
+
+| 용도 | 권장 방향 | 전환 판단 근거 |
+| --- | --- | --- |
+| 원본 분석·Unicorn·회귀 도구 | Python 유지 | 바이트 조사와 실험 반복이 쉬우며 현재 근거를 재사용 가능 |
+| 실행 서버·배포·동시 접속 | Rust | 기존 패킷·SQLite·트랜잭션을 보존하며 이식. 공유 온라인 월드 설계와 부하 검사는 후속 단계 |
+| 기존 x86 클라이언트 연동 DLL·그래픽/입력 재작성 | C++ 우선 검토 | Windows와 레거시 네이티브 API 연동에 적합. 32비트 ABI와 메모리 수명은 별도 검증 필요 |
+
+이식할 때는 프레임·패킷 codec부터 순수 입력/출력으로 분리하고, Python과 새 구현에 같은 고정 packet을 넣어 결과를 비교합니다. 그다음 거래 서비스와 세션 상태를 옮깁니다. 저장 schema와 요청의 멱등성, READY 확정 시점, 오류 후 재접속은 언어와 무관하게 유지해야 할 계약입니다. 실제 저장에 두 서버를 동시에 연결하지 않고 임시 DB에서 동등성을 확인합니다. 새 언어 도입 자체를 복원 완료로 계산하지 않습니다.

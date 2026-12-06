@@ -21,7 +21,7 @@ FORBIDDEN_SUFFIXES = {
 PRIVATE_FILES = {"display-settings.json", "agents.md", "handoff.md", "plan.md", "discoveries.md"}
 ALLOWED_ARCHIVES = {"tests/fixtures/schema-v5.zip"}
 ALLOWED_TABLES = {"inspection/items.bin", "inspection/creatures.bin", "inspection/stats.bin"}
-TEXT_SUFFIXES = {".py", ".md", ".json", ".toml", ".txt", ".yml", ".yaml", ".cmd"}
+TEXT_SUFFIXES = {".py", ".rs", ".lock", ".sql", ".md", ".json", ".toml", ".txt", ".yml", ".yaml", ".cmd"}
 SECRET_PATTERNS = {
     "GitHub token": re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{50,})\b"),
     "API key": re.compile(r"\bsk-(?:proj-)?[A-Za-z0-9_-]{32,}\b"),

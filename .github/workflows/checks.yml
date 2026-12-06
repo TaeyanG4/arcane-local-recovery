@@ -14,7 +14,17 @@ jobs:
           python-version: '3.12'
       - name: Syntax
         run: python -m compileall -q arcane tests tools -x "pydeps"
+      - name: Test dependencies
+        run: python -m pip install -r requirements-dev.txt
       - name: Core tests without game assets
         run: python tools/run_tests.py --suite core
+      - name: Rust toolchain
+        run: rustup toolchain install stable --profile minimal --component clippy --component rustfmt
+      - name: Rust and Python compatibility without game assets
+        run: python tools/run_tests.py --suite rust
+      - name: Rust formatting
+        run: cargo fmt --manifest-path arcane/rust/Cargo.toml --check
+      - name: Rust lint
+        run: cargo clippy --locked --manifest-path arcane/rust/Cargo.toml --all-targets -- -D warnings
       - name: Public files and documentation
         run: python tools/check_publication.py

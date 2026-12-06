@@ -41,6 +41,28 @@ def control(session, owner, revision, gold, *, kind=1, epoch=0,
     return frame(b'#', payload)
 
 
+def sell_control(session, owner, revision, gold, *, kind, epoch, npc):
+    """Local SHOP v2: sell OPEN, CLOSE and ordered cleanup-complete marker."""
+    # Reuse the v1 wallet bounds, but never send a v1 quote for a sale.
+    control(session,owner,revision,gold)
+    if (kind not in (1,2,3) or not 1<=epoch<=INT_MAX or not 1<=npc<INT_MAX):
+        raise ProtocolError('invalid sell control state')
+    return frame(b'#',RECORD.pack(MAGIC,2,kind,3 if kind==1 else 2,
+                 session,owner,revision,gold,epoch,npc,0,POLICY,
+                 UNIT_SELL_MEAT if kind==1 else 0,1 if kind==1 else 0))
+
+
+def parse_sell_intent(payload):
+    """The epoch tag is a local contract, not an original reserved-field meaning."""
+    if len(payload)!=25:
+        raise ProtocolError('invalid sell intent length')
+    opcode,flag,item,epoch,definition,quantity,npc=struct.unpack('<IB5I',payload)
+    if (opcode!=0x222 or flag not in (1,2) or not 1<=epoch<=INT_MAX or
+            not 1<=npc<INT_MAX or flag==2 and (item or definition or quantity)):
+        raise ProtocolError('invalid sell intent identity')
+    return flag,item,epoch,definition,quantity,npc
+
+
 def stock_body(npc_id, stock_id=None, maximum=0, definition=POTION_ID):
     """Exact single-slot 0x457b00 writer body, starting with event byte 0x46.
 

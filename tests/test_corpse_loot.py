@@ -217,7 +217,99 @@ class CorpseMigrationTests(unittest.TestCase):
             self.assertEqual(reopened.materialize_pending_loot(c['id'],saved['revision'])[1],[])
 
 
+class CorpsePanelFixture:
+    """Actual two-pane click handler and senders; no GUI or save access.
+
+    Control IDs/layout are supplied. Original slot selection, pick, drop and
+    serializers execute. The transport and presentation remain isolated.
+    """
+    def __init__(self,player_id=None,corpse_id=None,item_id=None):
+        sys.path[:0]=[str(ROOT/'inspection/shop-protocol-research')]
+        import shop_refresh_probe as bag
+        from native_codec import OBJ
+        self.c,self.ui,self.bag,self.item,self.potion=bag.corpse_fixture()
+        self.owner=bag.NPC;self.corpse_bag=bag.BAG;self.player=OBJ
+        c=self.c
+        for ptr,oid in ((OBJ,player_id),(bag.NPC,corpse_id),(self.item,item_id)):
+            if oid is not None:
+                c.put(ptr+0x48,oid);c.call(0x4c2b00,0x58dd1c,[ptr])
+        c.put(0x533510,c.get(OBJ+0x48));c.put(0x581868,OBJ)
+        c.put(0x58cca8,1);c.put(self.ui+0x1304,1)
+        c.outbound.clear()
+
+    def pick(self):
+        self.c.call(0x42dae0,self.ui,[20,470,0,0x44e])
+        return self.c.outbound[-1]
+
+    def drop(self):
+        self.c.call(0x42dae0,self.ui,[320,470,0,0x454])
+        return self.c.outbound[-1]
+
+    def cancel(self):
+        # The frozen inventory fixture stubs449fb0; callers can observe its
+        # argument and execute the original serializer independently.
+        self.c.call(0x429f20,self.ui)
+        return self.c.outbound[-1]
+
+    def feed(self,wire):
+        from native_codec import ARC,BUF
+        if struct.unpack_from('<I',wire,5)[0]!=0x1203:return
+        # Chat rendering is outside this inventory fixture. Keep the actual
+        # cancellation/move frames intact; standalone notices are checked by
+        # TCP assertions and by the separately authorized GUI playtest.
+        if struct.unpack_from('<H',wire,13)[0]==1 and wire[19]==0x3c:return
+        c=self.c;payload=wire[9:]
+        c.uc.mem_write(BUF,payload);c.put(ARC+0x14,1)
+        c.put(ARC+0x24,BUF);c.put(ARC+0x28,BUF+len(payload))
+        c.call(0x437350,0x58cc88,[ARC,0x1203])
+        assert c.get(ARC+0x24)==BUF+len(payload),(wire.hex(),hex(c.get(ARC+0x24)-BUF),len(payload))
+
+    def feed_events(self,events):
+        from test_native_inventory import NativeInventoryTests
+        NativeInventoryTests().dispatch(self.c,self.c.get(self.player+0x48),events)
+
+
 class CorpseNativeTests(unittest.TestCase):
+    def test_original_cancellation_writer_clears_ui_without_placing_item(self):
+        from native_codec import NativeCodec
+        f=CorpsePanelFixture();c=f.c;player=c.get(f.player+0x48)
+        pick=f.pick();f.feed_events([event(player,0x20,pick[5:])])
+        # NativeInventoryTests.fixture replaces449fb0 with a no-op. Observe
+        # its real argument and independently execute its original serializer.
+        from unicorn import UC_HOOK_CODE
+        from unicorn.x86_const import UC_X86_REG_ESP
+        ids=[]
+        def observe(u,a,s,d):
+            ptr=c.get(u.reg_read(UC_X86_REG_ESP))
+            ids.append(c.get(ptr+0x48))
+        c.uc.hook_add(UC_HOOK_CODE,observe,begin=0x429f47,end=0x429f47)
+        f.cancel()
+        self.assertEqual(ids,[c.get(f.item+0x48)])
+        wire=NativeCodec().player({8:ids[0]},address=0x455990)
+        self.assertEqual(wire,struct.pack('<IBI',0x229,0,ids[0]))
+        self.assertEqual([c.get(f.ui+x) for x in (0x12e8,0x12f0)],[0,0])
+        self.assertEqual(c.get(f.corpse_bag),f.item)
+
+    def test_two_pane_mouse_handler_sends_224_and_native_move_clears_cursor(self):
+        from arcane.world_protocol import event,UNASSIGNED_ID
+        f=CorpsePanelFixture();c=f.c
+        item=c.get(f.item+0x48);player=c.get(f.player+0x48);corpse=c.get(f.owner+0x48)
+        pick=f.pick()
+        self.assertEqual(pick,struct.pack('<IB5I',0x23e,0,item,item,135,1,corpse))
+        f.feed_events([event(player,0x20,pick[5:])])
+        self.assertEqual(c.get(f.ui+0x12e8),f.item)
+        drop=f.drop()
+        self.assertEqual(drop,struct.pack('<5IB',0x224,item,UNASSIGNED_ID,player,corpse,0))
+        # With no server handler the drop leaves the object held, matching the
+        # unsupported request in the installed release before this change.
+        self.assertEqual(c.get(f.ui+0x12e8),f.item)
+        f.feed_events([event(player,0x0e,struct.pack('<IIBBBB',item,UNASSIGNED_ID,0,0,0,1))])
+        self.assertEqual(c.get(f.bag+4),f.item)
+        self.assertEqual(c.get(f.corpse_bag),0)
+        self.assertEqual(c.get(f.item+0x98),f.player+0x4048)
+        self.assertEqual(c.uc.mem_read(f.item+0x46,1)[0]&4,0)
+        self.assertEqual([c.get(f.ui+x) for x in (0x12e8,0x12f0,0x1800)],[0,0,0])
+
     def test_original_motion_and_container_transfer_accept_server_wire(self):
         sys.path[:0]=[str(ROOT/'inspection/combat-research'),str(ROOT/'inspection/shop-protocol-research')]
         import probe_native_combat as combat

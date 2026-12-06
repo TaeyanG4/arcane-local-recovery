@@ -1,4 +1,5 @@
-"""Read-only isolated Main.exe equipment move probe; never starts the game GUI."""
+"""Version 1.1.0: isolated equipment/clothing moves; never starts the game GUI."""
+import argparse
 import json
 import hashlib
 import struct
@@ -422,5 +423,130 @@ def main():
     print(json.dumps(result, ensure_ascii=False, indent=2))
 
 
+def wearable_probe(definition, sex, output):
+    """Original starter clothing and the first leather set, in fresh memory.
+
+    Server-authoritative move events test representation, not legal placement.
+    The separate original requirement call and resource slots provide that
+    evidence. Rendering/UI refresh callbacks remain explicitly stubbed.
+    """
+    from resource_catalog import read_archive, tokenize, provenance
+    data = (ROOT / "runtime/Arcane.res").read_bytes()
+    sha = hashlib.sha256(data).hexdigest()
+    if sha != "43a00de1d7f072c5df8fa28e4f0f2ebf7e021987bb4b0a94a0c7f94e987399a6":
+        raise ValueError("unrecognized original resource")
+    entries = read_archive(data)
+    symbols = {r[1]['value']: r[2]['value'] for r in tokenize(entries['definearcane.h']['raw'])
+               if len(r) == 3 and r[0]['value'] == '#define'}
+    rows = [r for r in tokenize(entries['property.inc']['raw'])
+            if len(r) == 79 and symbols.get(r[0]['value']) == str(definition)]
+    if len(rows) != 1 or definition not in (81, 86, 92, 98, 105, 106, 108):
+        raise ValueError("unsupported wearable probe")
+    row = rows[0]
+    required = int(row[26]['value'])
+    slot = int(symbols[row[50]['value']])
+    exclusion = None if row[51]['value'] == '=' else int(symbols[row[51]['value']])
+    ch = NativeProtocolTests().character(sex=sex)
+    ch['appearance'][0] = max(required, 15)
+    c, _, player, _, _, _, ui, bag, quick, eq = fixture(serialize_player(ch))
+    c.reading = False
+    for address in (0x468f70, 0x468ad0):
+        c.uc.hook_add(UC_HOOK_CODE, lambda *_: c.ret(0), begin=address, end=address)
+    c.call(0x481970, OBJ)
+    assert c.get(0x1300000 + definition * 336 + 0x128) == slot
+    assert c.get(0x1300000 + definition * 336 + 0xc8) == required
+    result = dict(version='1.1.0', definition=definition, sex=sex, name=row[1]['value'],
+                  strength=required, slot=slot, excluded_slot=exclusion,
+                  provenance=provenance(sha, 'property.inc', entries['property.inc'], row),
+                  states={}, requirements=[])
+    starter = definition in (105, 106, 108)
+    if starter:
+        item = c.get(eq + slot * 4)
+        oid = c.get(item + 0x48)
+    else:
+        oid = 2_000_300
+        dispatch(c, player, [event(player, 0x21, struct.pack('<6I', UNASSIGNED_ID,
+                                    oid, definition, 1, player, 5))])
+        item = c.get(bag + 4)
+    assert item and c.get(item + 0x48) == oid
+    assert int.from_bytes(c.uc.mem_read(item + 0x22, 2), 'little') == definition
+    for strength in (required - 1, required):
+        c.put(OBJ + 0x45f8, strength)
+        eligible = c.call(0x481680, OBJ, [item])
+        result['requirements'].append(dict(strength=strength, eligible=eligible))
+        assert bool(eligible) == (strength >= required), result['requirements']
+    c.call(0x481970, OBJ)
+
+    def capture(label, expected_container, expected_slot):
+        state = snapshot(c, oid, item, ui, bag, quick, eq)
+        assert state['places'][expected_container] == [expected_slot], state
+        assert sum(len(v) for v in state['places'].values()) == 1
+        wire = native_player(c)
+        fresh = RecomputeCodec()
+        fresh.real_init = True
+        fresh.read_player(wire)
+        assert native_player(fresh) == wire
+        (output / f'{label}.bin').write_bytes(wire)
+        state.update(length=len(wire), sha256=hashlib.sha256(wire).hexdigest(),
+                     exact_full_roundtrip=True, defense=c.call(0x481c70, OBJ))
+        result['states'][label] = state
+        return wire
+
+    if starter:
+        initial = capture('initial', 'equipment', slot)
+        pick(c, player, oid, item, definition)
+        place(c, player, oid, 0, 0, 3)
+        capture('bag', 'bag', 1)
+    else:
+        capture('bag', 'bag', 1)
+        if exclusion is not None and c.get(eq + exclusion * 4):
+            excluded = c.get(eq + exclusion * 4)
+            excluded_id = c.get(excluded + 0x48)
+            excluded_definition = int.from_bytes(c.uc.mem_read(excluded + 0x22, 2), 'little')
+            pick(c, player, excluded_id, excluded, excluded_definition)
+            place(c, player, excluded_id, 0, 0, 3)
+            assert c.get(eq + exclusion * 4) == 0
+    pick(c, player, oid, item, definition)
+    place(c, player, oid, 1, slot, 1)
+    equipped = capture('equipped', 'equipment', slot)
+    if starter:
+        assert equipped == initial
+    pick(c, player, oid, item, definition)
+    dispatch(c, player, [event(player, 0x39, struct.pack('<II', oid, 1)),
+                        event(player, 0x20, struct.pack('<IIIII', UNASSIGNED_ID,
+                              UNASSIGNED_ID, definition, 1, player)),
+                        event(player, 0x0e, struct.pack('<IIBBBB', oid,
+                              UNASSIGNED_ID, 0, 1, slot, 3))])
+    assert capture('cancelled', 'equipment', slot) == equipped
+    pick(c, player, oid, item, definition)
+    place(c, player, oid, 0, 0, 3)
+    capture('unequipped', 'bag', 1)
+    result['native_item_body_hex'] = NativeCodec().player(
+        {0x20: (5, 2), 0x22: (definition, 2), 0x48: oid,
+         0x9c: (1, 2), 0x9e: (5, 1)}, address=0x46da20).hex()
+    (output / 'result.json').write_text(json.dumps(result, ensure_ascii=False, indent=2)+'\n', encoding='utf-8')
+    return result
+
+
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--wearables', action='store_true')
+    parser.add_argument('--output', type=Path)
+    args = parser.parse_args()
+    if args.wearables:
+        if args.output is None:
+            parser.error('--wearables requires a new --output directory')
+        args.output.mkdir(parents=True, exist_ok=False)
+        results = []
+        for sex in (0, 1):
+            for definition in (105, 106, 108, 81, 86, 92, 98):
+                destination = args.output / f'{sex}-{definition}'
+                destination.mkdir()
+                result = wearable_probe(definition, sex, destination)
+                results.append(result)
+                print(f'PASS sex={sex} definition={definition} slot={result["slot"]}', flush=True)
+        (args.output / 'summary.json').write_text(json.dumps(results, ensure_ascii=False, indent=2)+'\n', encoding='utf-8')
+    else:
+        if args.output is not None:
+            parser.error('--output applies to --wearables only')
+        main()

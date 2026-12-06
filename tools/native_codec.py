@@ -1,6 +1,6 @@
 """Run original x86 serializers in isolated Unicorn memory; no GUI or OS access.
 
-The process cannot issue native Windows calls. Only the audited serializer and
+Version: 1.2.0. The process cannot issue native Windows calls. Only the audited serializer and
 small CArchive helpers execute; all imports and unmapped accesses fail closed.
 """
 from pathlib import Path
@@ -207,14 +207,16 @@ class NativeCodec:
             raise ValueError('Reader did not consume exactly one packet')
         return bytes(self.uc.mem_read(OBJ,0x100)),dict(self.strings)
 
-    def call(self, address, this=OBJ, args=()):
+    def call(self, address, this=OBJ, args=(), *, instruction_limit=200000):
         """Call an audited original helper against the current isolated fixture."""
+        if not isinstance(instruction_limit, int) or not 1 <= instruction_limit <= 2000000:
+            raise ValueError('Native helper budget outside fixture bound')
         sp=STACK+0xf0000
         self.put(sp,STOP)
         for i,value in enumerate(args): self.put(sp+4+i*4,value)
         self.uc.reg_write(UC_X86_REG_ESP,sp)
         self.uc.reg_write(UC_X86_REG_ECX,this)
-        self.uc.emu_start(address,STOP,count=200000)
+        self.uc.emu_start(address,STOP,count=instruction_limit)
         if self.uc.reg_read(UC_X86_REG_EIP)!=STOP:
             raise ValueError('Native helper instruction limit')
         return self.uc.reg_read(UC_X86_REG_EAX)
