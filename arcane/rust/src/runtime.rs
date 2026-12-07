@@ -24,6 +24,32 @@ pub struct ClientFeatures {
     pub regional: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub vitals: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub archery: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub stack_transfers: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub power_armor: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub detect_enemy: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub equipment_sale: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub sight: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub mobility: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub frontier: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub infected: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub casters: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub pashat: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub ice: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub bank: bool,
 }
 impl ClientFeatures {
     pub fn verify(path: &Path) -> Result<Self> {
@@ -81,6 +107,15 @@ impl ClientFeatures {
             "575225a3134cd8047f60ace4e9c9ad93ff94945c64c1ec1ae45d7f6a450fdc1d" => 11,
             "2a7f083b123b5e0bb673078e41235c1a3e3678c86d041d0040991d07e5824be4" => 11,
             "084e4a528262a756658e5ebdaa45fe6afb269fd419ba9b62a16be58db0b54214" => 11,
+            "4b931f35355d5e1b6bbbc8aaccc027afae1c1e9579afa8134e0b35327754af94" => 12,
+            "3a7ff117a65db77091bb0951d893a22a3a87e651fa6955c6268058b36bb12f64" => 13,
+            "c605adbe89a65f8fa35afa37aeec5ca68d39ec9a46ae0b2e8a7223d7fe9ff48f" => 14,
+            "f4a14dce20d8d5d0a685036753c6290b99a36e70e3ee5073419e93879a520ba8" => 15,
+            "9f8699ce8b9ba236a5fdedb64003d1b20087c8e1b91748cfc6ad8e6a33467aef" => 17,
+            "ba3690a4f8d445ce2d721488c2b00d6e9f3370141627620a5839dead379e9990" => 16,
+            "fead38db1abda5a90ccf1a36ec3a456dd06d794974391cade7f3a031a70b962c" => 18,
+            "326f354596573c5e60a4d26ccfe43212e16737e9b66f6a17388e20dacbc160c6" => 19,
+            "18209fb47e156c38551a0c91a307ea2c3e1baaa8d2bfa3959dfb3638f4b337eb" => 20,
             _ => return Err(Error("unsupported client runtime")),
         };
         Ok(Self {
@@ -95,6 +130,19 @@ impl ClientFeatures {
             loot_shop: level >= 9,
             regional: level >= 10,
             vitals: level >= 11,
+            archery: level >= 12,
+            stack_transfers: level >= 13,
+            power_armor: level >= 13,
+            detect_enemy: level >= 13,
+            equipment_sale: level >= 14,
+            sight: level >= 14,
+            mobility: level >= 14,
+            frontier: level >= 15,
+            infected: level >= 16,
+            casters: level >= 17,
+            pashat: level >= 18,
+            ice: level >= 19,
+            bank: level >= 20,
         })
     }
 }
@@ -108,6 +156,9 @@ pub fn validate_dungeon(catalog: &Catalog) -> Result<()> {
 }
 pub fn validate_regional(catalog: &Catalog) -> Result<()> {
     crate::store::combat::validate_regional_placements(catalog)
+}
+pub fn validate_frontier(catalog: &Catalog) -> Result<()> {
+    crate::store::combat::validate_frontier_placements(catalog)
 }
 impl WorldConfig {
     pub fn open(runtime: &Path, fields: &Path) -> Result<Self> {
@@ -124,6 +175,7 @@ impl WorldConfig {
         if features.regional {
             validate_regional(&catalog)?;
         }
+        if features.frontier { validate_frontier(&catalog)?; }
         Ok(Self { catalog, features })
     }
     pub fn features(&self) -> ClientFeatures {

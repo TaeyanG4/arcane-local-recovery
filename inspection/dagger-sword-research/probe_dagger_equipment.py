@@ -1,7 +1,7 @@
 """Bounded isolated dagger-50 live item, equipment and selector probe.
 
 Uses preserved Main.exe in Unicorn. No game GUI, real save or host socket.
-Version: 1.8.0. Original swords/axes, requirements and male/female sprite motion.
+Version: 1.11.0. Original melee/bow equipment, requirements and sprite motion.
 """
 import argparse
 import hashlib
@@ -30,6 +30,11 @@ OID = 2_000_300
 ONE_HANDED_SWORDS = (47, 48, 50, 51, 53, 54, 55, 56, 57, 58, 59)
 TWO_HANDED_SWORDS = (49, 52, 60)
 AXES = (10, 12, 13, 11, 14, 61)
+CLUBS = (18, 15, 19, 21, 17, 20, 22, 16)
+STAFFS = (23, 24, 25)
+BLUNTS = CLUBS + STAFFS
+SPEARS = (44, 46, 45, 41, 40, 42, 43)
+BOWS = (30, 28, 27, 29, 26, 32, 31, 33, 34)
 SEX = 0
 
 
@@ -47,11 +52,15 @@ def original_requirements(definition):
         raise ValueError("missing or ambiguous sword property")
     row = rows[0]
     axe = definition in AXES
-    excluded = definition in TWO_HANDED_SWORDS or axe and definition != 10
-    if definition not in ONE_HANDED_SWORDS+TWO_HANDED_SWORDS+AXES or [
+    blunt = definition in BLUNTS
+    spear = definition in SPEARS
+    bow = definition in BOWS
+    excluded = bow or spear or definition in TWO_HANDED_SWORDS or axe and definition != 10 or definition in (17,20,22,16)+STAFFS
+    kind = 'IK_WPN_BOW' if bow else 'IK_WPN_SPEAR' if spear else 'IK_WPN_STAFF' if definition in STAFFS else 'IK_WPN_CLUB' if blunt else 'IK_WPN_AXE' if axe else 'IK_WPN_SWD'
+    knowledge = 'KNOW_BOW' if bow else 'KNOW_SPEAR' if spear else 'KNOW_BLUNT' if blunt else 'KNOW_AXE' if axe else 'KNOW_SWORD'
+    if definition not in ONE_HANDED_SWORDS+TWO_HANDED_SWORDS+AXES+BLUNTS+SPEARS+BOWS or [
             row[i]['value'] for i in (8, 43, 47, 50, 51)] != [
-            'IK_WPN_AXE' if axe else 'IK_WPN_SWD',
-            'KNOW_AXE' if axe else 'KNOW_SWORD', 'IK_WEAPON', 'EQP_WEAPON',
+            kind, knowledge, 'IK_WEAPON', 'EQP_WEAPON',
             'EQP_SHIELD' if excluded else '=']:
         raise ValueError("not a supported ordinary weapon with the expected exclusion")
     knowledge_symbols = {r[1]['value']:r[2]['value'] for r in
@@ -62,6 +71,7 @@ def original_requirements(definition):
                 level=int(row[44]['value']),
                 knowledge_id=int(knowledge_symbols[row[43]['value']]),
                 knowledge_symbol=row[43]['value'], original_price=int(row[23]['value']),
+                ammo=int(symbols[row[49]['value']]) if bow else None,
                 excluded_slot=17 if excluded else None,
                 provenance=provenance(sha, 'property.inc', archive['property.inc'], row))
 
@@ -97,6 +107,10 @@ def main():
     ch = NativeProtocolTests().character(sex=SEX)
     if DAGGER in AXES:
         ch['appearance'][10] = 6
+    elif DAGGER in BLUNTS:
+        ch['appearance'][10] = 1
+    elif DAGGER in SPEARS:
+        ch['appearance'][10] = 7
     ch['appearance'][0] = max(ch['appearance'][0], required['strength'])
     table = json.loads((ROOT / 'arcane/data/stat-table.json').read_text())
     ch['knowledge_xp'] = [table[1][0]] * 21
@@ -109,7 +123,7 @@ def main():
     for address in (0x468f70, 0x468ad0):
         c.uc.hook_add(UC_HOOK_CODE, lambda *_: c.ret(0), begin=address, end=address)
     c.call(0x481970, OBJ)
-    result = {"version": "1.8.0", "sex": SEX, "original_requirements": required, "source_exe_sha256": hashlib.sha256(
+    result = {"version": "1.11.0", "sex": SEX, "original_requirements": required, "source_exe_sha256": hashlib.sha256(
                   (ROOT / "inspection/extracted/Program_Executable_Files/Main.exe").read_bytes()).hexdigest(),
               "definition": DAGGER, "zero_memory_item_body_hex": body.hex(),
               "item_body_length": len(body),
@@ -323,16 +337,21 @@ def attack_motion(definition, directory):
     assert c.outbound==[] and c.get(target+0x3ca8)==0,result
     hero_row=next(r for r in tokenize(archive['property.inc']['raw'])
                   if r and r[0]['value']==('CI_MALE' if avatar==220 else 'CI_FEMALE'))
-    assert [r[0] for r in c.sounds]==[row[74]['value'],hero_row[60]['value']],result
+    expected_sounds=([hero_row[60]['value']] if definition in BOWS
+                     else [row[74]['value'],hero_row[60]['value']])
+    assert [r[0] for r in c.sounds]==expected_sounds,result
     return True
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--definition", type=int, choices=ONE_HANDED_SWORDS+TWO_HANDED_SWORDS+AXES, default=50)
+    parser.add_argument("--definition", type=int, choices=ONE_HANDED_SWORDS+TWO_HANDED_SWORDS+AXES+BLUNTS+SPEARS+BOWS, default=50)
     parser.add_argument("--all-one-handed", action="store_true", help="Compare all 11 swords in separate result directories")
     parser.add_argument("--all-two-handed", action="store_true", help="Compare the 3 ordinary two-handed swords")
     parser.add_argument("--all-axes", action="store_true", help="Compare six original axes, including the pickaxe")
+    parser.add_argument("--all-blunts", action="store_true", help="Compare eight clubs and three staffs")
+    parser.add_argument("--all-spears", action="store_true", help="Compare seven original two-handed spears")
+    parser.add_argument("--all-bows", action="store_true", help="Compare five bows and four crossbows")
     parser.add_argument("--sex", type=int, choices=(0,1), default=0)
     parser.add_argument("--attack-inputs", action="store_true", help="Also verify original close-target attack requests; no animation asset lookup")
     parser.add_argument("--attack-motions", action="store_true", help="Also replay remote hero attacks using original sprite timing")
@@ -340,17 +359,17 @@ if __name__ == "__main__":
     args = parser.parse_args()
     DAGGER = args.definition
     SEX = args.sex
-    if sum((args.all_one_handed,args.all_two_handed,args.all_axes))>1:
+    if sum((args.all_one_handed,args.all_two_handed,args.all_axes,args.all_blunts,args.all_spears,args.all_bows))>1:
         parser.error('choose one weapon-family matrix')
     if args.output is not None:
         OUT = args.output.resolve()
         OUT.mkdir(parents=True, exist_ok=False)
-    if args.all_one_handed or args.all_two_handed or args.all_axes:
+    if args.all_one_handed or args.all_two_handed or args.all_axes or args.all_blunts or args.all_spears or args.all_bows:
         if args.output is None:
             parser.error('--all-one-handed requires a new --output directory')
         parent = OUT
         outcomes = []
-        definitions = AXES if args.all_axes else TWO_HANDED_SWORDS if args.all_two_handed else ONE_HANDED_SWORDS
+        definitions = BOWS if args.all_bows else SPEARS if args.all_spears else BLUNTS if args.all_blunts else AXES if args.all_axes else TWO_HANDED_SWORDS if args.all_two_handed else ONE_HANDED_SWORDS
         for definition in definitions:
             DAGGER = definition
             OUT = parent / str(definition)

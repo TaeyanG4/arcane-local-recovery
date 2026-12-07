@@ -44,6 +44,9 @@ fn notice(error: Error, fallback: &str) -> &str {
         }
         "sword requirements not met" => "이 검의 현재 힘·검술 수준 조건을 충족하지 못했습니다.",
         "axe requirements not met" => "이 도끼의 현재 힘·도끼술 수준 조건을 충족하지 못했습니다.",
+        "blunt requirements not met" => "이 무기의 현재 힘·둔기술 수준 조건을 충족하지 못했습니다.",
+        "spear requirements not met" => "이 창의 현재 힘·창술 수준 조건을 충족하지 못했습니다.",
+        "bow requirements not met" => "이 활·석궁의 현재 힘·양궁 수준 조건을 충족하지 못했습니다.",
         "two-handed sword excludes shield" => {
             "양손 무기와 방패는 함께 장착할 수 없습니다. 기존 장비를 먼저 가방에 옮기세요."
         }
@@ -97,6 +100,71 @@ impl LocalWorld<'_> {
         }
         Ok(())
     }
+    pub fn configure_stack_transfers(&mut self, enabled: bool) -> Result<()> {
+        if self.entered || enabled && !self.native_potions_enabled {
+            return Err(Error("invalid stack transfer configuration"));
+        }
+        self.stack_transfers = enabled;
+        Ok(())
+    }
+    fn place_stack(
+        &mut self,
+        held: &HeldItem,
+        p: &Placement,
+        body: &[u8],
+        clock: Clock,
+        out: &mut Frames,
+    ) -> Result<()> {
+        let source = held.original.as_ref().unwrap_or(&held.item);
+        let partial = held.original.is_some();
+        let expected_other = if partial {
+            source.wire_id
+        } else {
+            UNASSIGNED_ID
+        };
+        let expected_kind = if partial {
+            0
+        } else if source.container == 0 {
+            1
+        } else {
+            2
+        };
+        if p.id != held.item.wire_id
+            || p.other != expected_other
+            || p.source != expected_kind
+            || !(p.operation == 0 || p.operation == source.container)
+            || !(p.destination == 0 || p.destination == 2 && p.slot < 21)
+        {
+            self.cancel_drag(false, out)?;
+            out.push(self.say("아이템 위치가 맞지 않아 이동을 취소했습니다.")?);
+            return Ok(());
+        }
+        let result = self.store.transfer_stack(
+            self.character.actor.id,
+            self.character.revision,
+            source,
+            &held.item,
+            [p.destination, p.slot],
+        );
+        let c = match result {
+            Ok(c) => c,
+            Err(e) if matches!(e.0, "bag is full" | "destination occupied") => {
+                self.cancel_drag(false, out)?;
+                out.push(self.say("소지품이 가득 찼거나 선택한 단축칸에 다른 아이템이 있습니다.")?);
+                return Ok(());
+            }
+            Err(e) => return Err(e),
+        };
+        self.publish(c, clock, out)?;
+        self.held_item = None;
+        out.push(world::batch(
+            self.character.actor.object_id,
+            &[world::event(self.character.actor.object_id, 0x0e, body)],
+            false,
+        )?);
+        self.drain_loot(clock, out)?;
+        Ok(())
+    }
     pub(super) fn cancel_drag(&mut self, force: bool, out: &mut Frames) -> Result<()> {
         let held = match self.held_item.clone() {
             Some(h) => h,
@@ -112,11 +180,12 @@ impl LocalWorld<'_> {
                 HeldItem {
                     item,
                     corpse_id: None,
+                    original: None,
                 }
             }
             None => return Ok(()),
         };
-        let item = &held.item;
+        let item = held.original.as_ref().unwrap_or(&held.item);
         let equipped = equipment(item.definition_id) && item.container == 1;
         if equipped {
             let fresh = self
@@ -153,6 +222,9 @@ impl LocalWorld<'_> {
                 ]),
             ),
         ];
+        if held.original.is_some() {
+            events.push(world::event(player, 0x22, &held.item.wire_id.to_le_bytes()));
+        }
         if equipped {
             let mut body = words(&[item.wire_id, UNASSIGNED_ID]);
             body.extend([0, 1, item.slot, 3]);
@@ -207,6 +279,10 @@ impl LocalWorld<'_> {
                 .consume_potion(self.character.actor.id, self.character.revision, id)
             {
                 Ok(result) => result,
+                Err(Error("character is dead")) => {
+                    out.push(self.say("사망 상태에서는 포션을 사용할 수 없습니다. 귀환 후 다시 사용하세요.")?);
+                    return Ok(out);
+                }
                 Err(Error("HP already full")) => {
                     out.push(self.say("HP가 가득 차 있어 힐링포션을 사용하지 않았습니다.")?);
                     return Ok(out);
@@ -235,7 +311,7 @@ impl LocalWorld<'_> {
         } else {
             world::event(player, 0x39, &words(&[id, remaining.into()]))
         });
-        events.push(if item.definition_id == rules::MAGIC_POTION {
+        events.push(if rules::potion(item.definition_id).is_some_and(|p|p.magic) {
             world::mana(
                 player,
                 self.character
@@ -286,6 +362,8 @@ impl LocalWorld<'_> {
         };
         let consumed = if item.definition_id == rules::FOOD_MEDICINE {
             self.store.consume_food_medicine(&r)
+        } else if matches!(item.definition_id,175|192) {
+            self.store.consume_ailment_medicine(&r)
         } else {
             self.store.consume_food(&r)
         };
@@ -298,6 +376,9 @@ impl LocalWorld<'_> {
                     }
                     "PP already full" => "PP가 가득 차 있어 음식을 먹지 않았습니다.",
                     "food cooling down" => "음식을 다시 먹기 전에 잠시 기다리세요.",
+                    "not typhoid" => "장티푸스 상태가 아니므로 약을 사용하지 않았습니다.",
+                    "not poisoned" => "중독 상태가 아니므로 해독포션을 사용하지 않았습니다.",
+                    "ailments require schema25" | "not usable ailment medicine" => "이 실행 모드에서는 사용할 수 없는 약입니다.",
                     "not food poisoned" => "식중독 상태가 아니므로 약을 사용하지 않았습니다.",
                     "not usable food medicine" => "사용할 수 없는 식중독약입니다.",
                     "clock moved backwards" => {
@@ -427,6 +508,42 @@ impl LocalWorld<'_> {
         Ok(out)
     }
     pub(super) fn use_action(&mut self, a: &world::Action, clock: Clock) -> Result<Frames> {
+        if matches!(&a.args[..], [world::Argument::Short(id)] if matches!(u32::from(*id),rules::DETECT_ENEMY_ABILITY|rules::DAYLIGHT_ABILITY|rules::BAT_ABILITY|rules::TROT_ABILITY|rules::HORSE_ABILITY|rules::MEDITATION_ABILITY))
+        {
+            if !a.path.is_empty()
+                || a.motion_mode != 0
+                || (a.x, a.y) != (self.character.actor.x, self.character.actor.y)
+            {
+                self.cancel_casts();
+                return Ok(vec![self.say("멈춘 자리에서 능력을 다시 선택하세요.")?]);
+            }
+            return self.cast_self_buff(
+                match a.args[0] {
+                    world::Argument::Short(id) => u32::from(id),
+                    _ => unreachable!(),
+                },
+                self.character.actor.object_id,
+                clock,
+            );
+        }
+        if let [world::Argument::Short(id), target] = &a.args[..] {
+            if matches!(u32::from(*id), rules::POWER_ARMOR_ABILITY | rules::POWER_BLADE_ABILITY) {
+                if !a.path.is_empty()
+                    || a.motion_mode != 0
+                    || (a.x, a.y) != (self.character.actor.x, self.character.actor.y)
+                {
+                    self.cancel_casts();
+                    return Ok(vec![
+                        self.say("멈춘 자리에서 자기 캐릭터를 다시 선택하세요.")?,
+                    ]);
+                }
+                let target = match target {
+                    world::Argument::Object(target) => *target,
+                    _ => 0,
+                };
+                return self.cast_self_buff(u32::from(*id), target, clock);
+            }
+        }
         let medical = match &a.args[..] {
             [world::Argument::Short(id)] if u32::from(*id) == rules::DETECT_INFECTION_ABILITY => {
                 Some((u32::from(*id), None))
@@ -434,7 +551,7 @@ impl LocalWorld<'_> {
             [world::Argument::Short(id), world::Argument::Object(target)]
                 if matches!(
                     u32::from(*id),
-                    rules::DISINFECTION_ABILITY | rules::FIRST_AID_ABILITY
+                    rules::DISINFECTION_ABILITY | rules::FIRST_AID_ABILITY | rules::CURE_DISEASE_ABILITY | rules::CURE_POISON_ABILITY
                 ) =>
             {
                 Some((u32::from(*id), Some(*target)))
@@ -454,15 +571,25 @@ impl LocalWorld<'_> {
             return self.cast_medicine(ability, target, clock);
         }
         if let [world::Argument::Short(id), world::Argument::Object(target)] = &a.args[..] {
-            if u32::from(*id) == crate::rules::FIREBALL_ABILITY {
+            if matches!(
+                u32::from(*id),
+                crate::rules::FIREBALL_ABILITY
+                    | crate::rules::PASHAT_FIREBALL_ABILITY
+                    | crate::rules::ICE_ARROW_ABILITY
+                    | crate::rules::EXPLOSION_ABILITY
+                    | crate::rules::LEGLOCK_ABILITY
+                    | crate::rules::CONFUSION_ABILITY
+                    | crate::rules::ENERVATION_ABILITY
+            ) {
                 if !a.path.is_empty()
                     || a.motion_mode != 0
                     || a.x != self.character.actor.x
                     || a.y != self.character.actor.y
                 {
+                    self.cancel_casts();
                     return Ok(vec![self.say("멈춘 자리에서 대상을 다시 선택하세요.")?]);
                 }
-                return self.cast_fireball(*target, clock);
+                return self.cast_target_spell(u32::from(*id), *target, clock);
             }
         }
         self.cancel_casts();
@@ -476,10 +603,27 @@ impl LocalWorld<'_> {
         }
         if let [world::Argument::Object(id)] = &a.args[..] {
             if let Some(item) = self.items()?.iter().find(|i| i.wire_id == *id) {
+                if item.container==3 { return Ok(vec![self.say("은행 물품은 먼저 가방으로 꺼내세요.")?]); }
                 match item.definition_id {
                     803 => return self.show_map(clock),
-                    191 | 193 => return self.use_potion(*id, clock),
-                    135 | 174 => {
+                    d if rules::is_potion(d) => {
+                        if rules::higher_potion(d).is_some() && !self.higher_potions {
+                            return Ok(vec![self.say("상위 포션은 최신 실행 모드에서 사용할 수 있습니다.")?]);
+                        }
+                        return self.use_potion(*id, clock);
+                    },
+                    473 | 482 | 485 | 486 => {
+                        if !self.return_orbs { return Ok(vec![self.say("귀환구슬은 최신 실행 모드에서 사용할 수 있습니다.")?]); }
+                        if !a.path.is_empty() || a.motion_mode!=0
+                            || (a.x,a.y)!=(self.character.actor.x,self.character.actor.y)
+                        { return Ok(vec![self.say("멈춘 자리에서 귀환구슬을 다시 사용하세요.")?]); }
+                        if self.held_item.is_some() || self.character.actor.hp==0
+                            || !matches!(item.container,0|2)
+                        { return Ok(vec![self.say("아이템 조작을 마친 뒤 살아 있는 상태에서 귀환구슬을 사용하세요.")?]); }
+                        let spec=rules::return_orb(item.definition_id).ok_or(Error("unknown return orb"))?;
+                        return self.travel(spec.map,0,Travel::ReturnOrb(*id,item.definition_id),clock);
+                    }
+                    135 | 174 | 175 | 192 => {
                         if self.character.actor.nutrition.is_none() {
                             return Ok(vec![self.say("닭고기 사용 효과는 아직 복원되지 않았습니다. 소지품에 보관할 수 있습니다.")?]);
                         }
@@ -570,6 +714,9 @@ impl LocalWorld<'_> {
         self.cancel_casts();
         let mut out = self.tick_effect(clock)?;
         let player = self.character.actor.object_id;
+        if self.bank_context(clock).is_some() {
+            return self.bank_drag(opcode,payload,clock,out);
+        }
         let mut r = Archive::new(&payload[5..]);
         match opcode {
             0x23e => {
@@ -610,6 +757,7 @@ impl LocalWorld<'_> {
                             self.held_item = Some(HeldItem {
                                 item: item.item,
                                 corpse_id: Some(owner),
+                                original: None,
                             });
                             return Ok(out);
                         }
@@ -625,23 +773,57 @@ impl LocalWorld<'_> {
                     };
                     if source == held
                         && definition == u32::from(item.definition_id)
-                        && (matches!(definition, 803 | 174 | 191 | 193 | 135 | 2031 | 2033 | 2054)
-                            || crate::equipment::movable(item.definition_id))
-                        && (count == 0 || count == u32::from(item.quantity))
+                        && (rules::is_potion(item.definition_id) || matches!(
+                            definition,
+                            70 | 71 | 803 | 174 | 175 | 192 | 473 | 482 | 485 | 486 | 135 | 2030 | 2031 | 2033 | 2035 | 2037 | 2054 | 2061
+                        ) || crate::equipment::movable(item.definition_id))
+                        && (count == 0
+                            || count == u32::from(item.quantity)
+                            || self.stack_transfers
+                                && count < u32::from(item.quantity)
+                                && rules::stack_limit(item.definition_id) > 1
+                                && item.germ.is_none())
                         && valid_container
                         && owner == player
                         && self.held_item.is_none()
                     {
                         self.close_native(None, true, clock, &mut out)?;
                         self.close_interaction();
+                        let partial = count > 0 && count < u32::from(item.quantity);
+                        let original = partial.then(|| item.clone());
+                        let mut cursor = item;
+                        if partial {
+                            cursor.wire_id = self.store.reserve_stack(
+                                self.character.actor.id,
+                                self.character.revision,
+                                &cursor,
+                                count as u16,
+                            )?;
+                            cursor.quantity = count as u16;
+                        }
                         out.push(world::batch(
                             player,
-                            &[world::event(player, 0x20, &payload[5..])],
+                            &[world::event(
+                                player,
+                                0x20,
+                                &words(&[
+                                    source,
+                                    cursor.wire_id,
+                                    definition,
+                                    if self.stack_transfers {
+                                        u32::from(cursor.quantity)
+                                    } else {
+                                        count
+                                    },
+                                    owner,
+                                ]),
+                            )],
                             false,
                         )?);
                         self.held_item = Some(HeldItem {
-                            item,
+                            item: cursor,
                             corpse_id: None,
+                            original,
                         });
                         return Ok(out);
                     }
@@ -659,6 +841,10 @@ impl LocalWorld<'_> {
                 if let Some(held) = self.held_item.clone() {
                     if held.corpse_id.is_some() {
                         self.place_corpse(&held, &placement, &payload[5..], clock, &mut out)?;
+                        return Ok(out);
+                    }
+                    if self.stack_transfers && rules::stack_limit(held.item.definition_id) > 1 {
+                        self.place_stack(&held, &placement, &payload[5..], clock, &mut out)?;
                         return Ok(out);
                     }
                     if equipment(held.item.definition_id) {
@@ -739,15 +925,27 @@ impl LocalWorld<'_> {
             }
             _ => {
                 let item = r.dword()?;
-                r.dword()?;
-                if self.items()?.iter().any(|i| i.wire_id == item) {
+                let other = r.dword()?;
+                // Original fully merged Add emits this empty cursor ack.
+                // It is never an instruction to remove another held object.
+                if item == UNASSIGNED_ID && other == 0 {
+                    return Ok(out);
+                }
+                if self.items()?.iter().any(|i| i.wire_id == item)
+                    || self
+                        .held_item
+                        .as_ref()
+                        .is_some_and(|h| h.item.wire_id == item)
+                {
                     self.cancel_drag(true, &mut out)?;
                     return Ok(out);
                 }
             }
         }
         self.cancel_drag(true, &mut out)?;
-        out.push(self.say(if self.native_potions_enabled {
+        out.push(self.say(if self.stack_transfers {
+            "수량과 아이템 위치를 확인한 뒤 빈 단축칸 또는 소지품에 다시 놓으세요."
+        } else if self.native_potions_enabled {
             "아이템을 옮기지 못했습니다. 묶음 전체를 선택해 빈 소지품·단축칸에 놓으세요."
         } else {
             "현재는 지도 아이템을 소지품과 단축칸 사이에서만 옮길 수 있습니다."
@@ -838,11 +1036,12 @@ impl LocalWorld<'_> {
         }
         let id = Archive::new(&payload[5..]).dword()?;
         let mut out = vec![];
-        if self
-            .held_item
-            .as_ref()
-            .is_some_and(|h| h.item.wire_id == id)
-        {
+        if self.held_item.as_ref().is_some_and(|h| {
+            h.item.wire_id == id
+                || h.original
+                    .as_ref()
+                    .is_some_and(|source| source.wire_id == id)
+        }) {
             self.cancel_drag(false, &mut out)?;
         }
         Ok(out)

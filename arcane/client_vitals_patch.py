@@ -1,4 +1,4 @@
-"""Version 1.4.0: vitals, native inputs and portal map overlay.
+"""Version 1.6.0: vitals, input/map overlay, archery and partial-stack origin.
 
 VIT1 replaces a bounded, connection/field-bound table. It changes neither
 current HP nor original creature stats, damage, equipment, saves or player caps.
@@ -13,6 +13,7 @@ from arcane.client_inventory_patch import emit_pickup_context, PICKUP_SITE, PICK
 from arcane import client_menu_press_patch as menu_press
 from arcane import client_trade_close_patch as trade_close
 from arcane import client_map_overlay as map_overlay
+from arcane import client_arrow_patch as arrows
 
 CODE_RVA = base.CODE_RVA + base.CODE_SIZE
 CODE_RAW = base.CODE_RAW + base.CODE_SIZE
@@ -23,9 +24,10 @@ SECTION_HEADER = base.SECTION_HEADER + 40
 SOCKET, SESSION, OWNER, FIELD, HIGH, COUNT = range(0, 24, 4)
 ROWS, CAPACITY, ROW_SIZE = 24, 64, 8
 MENU_STATE = ROWS + CAPACITY * ROW_SIZE
-PRIVATE_SIZE = MENU_STATE + menu_press.STATE_SIZE
+ARCHERY_STATE = MENU_STATE + menu_press.STATE_SIZE
+PRIVATE_SIZE = ARCHERY_STATE + arrows.PRIVATE_SIZE + 4
 MAGIC = int.from_bytes(b'VIT1', 'little')
-VITALS_SHA256 = '084e4a528262a756658e5ebdaa45fe6afb269fd419ba9b62a16be58db0b54214'
+VITALS_SHA256 = '3a7ff117a65db77091bb0951d893a22a3a87e651fa6955c6268058b36bb12f64'
 ORIGINAL_GETTER = bytes.fromhex('56 8b f1 83 c8 ff')
 
 
@@ -41,7 +43,7 @@ def vitals_code():
     a = X86(CODE_VA)
     a.label('receive')
     a.emit('81 f9'); a.word(MAGIC)
-    a.branch('0f 85', base.loot_code(regional=True)[1]['receive'])
+    a.branch('0f 85', 'archery_receive')
     a.emit('9c 60 89 c6 29 c2 83 fa 14'); a.branch('0f 82', 'fault')
     a.emit('66 83 3e 01'); a.branch('0f 85', 'fault')
     a.emit('66 83 7e 02 00'); a.branch('0f 85', 'fault')
@@ -122,6 +124,12 @@ def vitals_code():
     menu_press.emit_menu_press(a, STATE_VA + MENU_STATE)
     trade_close.emit_trade_close(a)
     map_overlay.emit_map_overlay(a)
+    code,labels=arrows.arrow_code(archery=True,code_va=CODE_VA+len(a.data),
+        state_va=STATE_VA+ARCHERY_STATE,
+        receive_fallback=base.loot_code(regional=True)[1]['receive'])
+    a.data.extend(code)
+    for label in ('receive','capture','destroy'):
+        a.labels['archery_'+label]=labels[label]
     return a.finish(), a.labels
 
 
@@ -129,7 +137,14 @@ def sites():
     return [(0x4360A0, base.replacement(0x4360A0, base.loot_code(regional=True)[1], 'receive'), 'receive'),
             (0x4829D0, ORIGINAL_GETTER, 'maximum'),
             (PICKUP_SITE, PICKUP_ORIGINAL, 'pickup_context'),
-            (trade_close.SITE, trade_close.ORIGINAL, 'trade_close')] + menu_press.sites() + map_overlay.sites()
+            (trade_close.SITE, trade_close.ORIGINAL, 'trade_close')] + menu_press.sites() + map_overlay.sites() + [
+        (site,shop._call(site,arrows.arrow_code()[1][label]) if label=='destroy'
+         else shop._jump(site,arrows.arrow_code()[1][label],len(old)), 'archery_'+label)
+        for site,old,label in arrows.sites() if label in ('capture','destroy')]
+
+
+def replacement(site,labels,label,size):
+    return shop._call(site,labels[label]) if label=='archery_destroy' else shop._jump(site,labels[label],size)
 
 
 def sections(code):
@@ -154,7 +169,7 @@ def apply_vitals_patch(data, patch):
         old = struct.unpack_from('<I', data, optional+offset)[0]
         patch(optional+offset, struct.pack('<I', old), struct.pack('<I', old+increment), 'Map vitals sections')
     for site, old, label in sites():
-        patch(site-IMAGE_BASE, old, shop._jump(site, labels[label], len(old)), 'Vitals '+label)
+        patch(site-IMAGE_BASE, old, replacement(site,labels,label,len(old)), 'Vitals '+label)
     verify_vitals_patch(data)
     return dict(code_bytes=len(code), capacity=CAPACITY, state_va=hex(STATE_VA))
 
@@ -180,7 +195,7 @@ def verify_vitals_patch(data):
         struct.pack_into('<I', original, optional+offset, value-decrement)
     for site, old, label in sites():
         at = site - IMAGE_BASE
-        if original[at:at+len(old)] != shop._jump(site, labels[label], len(old)):
+        if original[at:at+len(old)] != replacement(site,labels,label,len(old)):
             raise ValueError('Vitals hook mismatch')
         original[at:at+len(old)] = old
     base.verify_loot_shop_patch(original, regional=True)

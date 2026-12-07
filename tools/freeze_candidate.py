@@ -1,4 +1,4 @@
-"""Version 1.2.0: preserve the frozen schema fixture with source and binaries.
+"""Version 1.3.0: require the tested client and server identities before freezing.
 
 Read-only candidate input; creates a new ZIP and hash manifest. No installation.
 """
@@ -34,6 +34,8 @@ def main():
     p.add_argument('--manifest', type=Path, required=True)
     p.add_argument('--record', required=True)
     p.add_argument('--binary', choices=('debug', 'release'), required=True)
+    p.add_argument('--expected-client-sha256', required=True)
+    p.add_argument('--expected-server-sha256', required=True)
     p.add_argument('--evidence', action='append', default=[])
     p.add_argument('--limitation', action='append', default=[])
     args = p.parse_args()
@@ -74,6 +76,12 @@ def main():
     if not client.is_file() or not client.resolve().is_relative_to(candidate):
         raise ValueError('Missing candidate client binary')
     paths.append(client)
+    # A copied previous client can be structurally valid yet select an older
+    # feature set. Require the exact identities established by acceptance tests.
+    for path, expected, kind in ((client, args.expected_client_sha256, 'client'),
+                                 (binary, args.expected_server_sha256, 'server')):
+        if not re.fullmatch(r'[0-9a-f]{64}', expected) or sha(path.read_bytes()) != expected:
+            raise ValueError(f'Candidate {kind} differs from tested identity')
     hashes = {}
     with zipfile.ZipFile(archive, 'x', compression=zipfile.ZIP_DEFLATED) as z:
         for path in sorted(paths):
@@ -90,7 +98,8 @@ def main():
     result = dict(record=args.record, created=datetime.now(timezone.utc).isoformat(),
         installed=False, actual_saves_used=False, source=str(candidate),
         archive=str(archive), archive_sha256=sha(archive.read_bytes()), files=hashes,
-        validation=args.evidence, limitations=args.limitation)
+        validation=args.evidence, limitations=args.limitation,
+        tested_binaries=dict(client=args.expected_client_sha256, server=args.expected_server_sha256))
     with manifest.open('x', encoding='utf-8') as f:
         f.write(json.dumps(result, ensure_ascii=False, indent=2)+'\n')
     print(json.dumps(dict(files=len(hashes), archive=str(archive),

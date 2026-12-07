@@ -370,6 +370,7 @@ pub struct Catalog {
     navigation: OnceLock<crate::navigation::Navigation>,
     dungeon_navigation: OnceLock<crate::navigation::Navigation>,
     regional_navigation: OnceLock<crate::navigation::Navigation>,
+    frontier_navigation: OnceLock<crate::navigation::Navigation>,
 }
 // Failed I/O must remain retryable after an asset is restored. Cache only a
 // successful snapshot; concurrent successful loads converge on the same value.
@@ -444,6 +445,7 @@ impl Catalog {
             navigation: OnceLock::new(),
             dungeon_navigation: OnceLock::new(),
             regional_navigation: OnceLock::new(),
+            frontier_navigation: OnceLock::new(),
         })
     }
     pub fn fields(&self) -> &BTreeMap<String, Field> {
@@ -451,7 +453,7 @@ impl Catalog {
     }
     pub fn navigation(&self, id: &str) -> Result<Option<&crate::navigation::Grid>> {
         let field = self.get(id)?;
-        if !matches!(field.id.as_str(), "K07" | "L12" | "OLD" | "I08" | "I09") {
+        if !matches!(field.id.as_str(), "K07" | "L12" | "OLD" | "I08" | "I09" | "K08" | "L11") {
             return Ok(None);
         }
         let root = field
@@ -464,6 +466,10 @@ impl Catalog {
         let data = if field.id == "OLD" {
             cached(&self.dungeon_navigation, || {
                 crate::navigation::Navigation::open_dungeon(root)
+            })?
+        } else if matches!(field.id.as_str(), "K08" | "L11") {
+            cached(&self.frontier_navigation, || {
+                crate::navigation::Navigation::open_frontier(root)
             })?
         } else if matches!(field.id.as_str(), "I08" | "I09") {
             cached(&self.regional_navigation, || {

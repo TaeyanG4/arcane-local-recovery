@@ -15,6 +15,8 @@ const DATA: &[u8] = include_bytes!("../../data/field-navigation-v1.json");
 const HASH: &str = "7be4da8922ce088eed8dc41f3795a3e4e82aab3cc4ec65a4284ea4346ec71a4e";
 const DUNGEON_DATA: &[u8] = include_bytes!("../../data/field-navigation-dungeon-v1.json");
 const DUNGEON_HASH: &str = "ff04de2a5236564314dedd1814c1946b5705ef89ff0934cb2e1e01da7e4ae514";
+const FRONTIER_DATA: &[u8] = include_bytes!("../../data/field-navigation-frontier-v1.json");
+const FRONTIER_HASH: &str = "45b67bec8fe1599ae69c6c32f241019c5bdeeb86861b97fb5250ac9cac568c3a";
 const REGIONAL_DATA: &[u8] = include_bytes!("../../data/field-navigation-regional-v1.json");
 const REGIONAL_HASH: &str = "7948ce4405b2d168959816dde51a3636c6ce04997d65e844d3cc6ed7605b855c";
 
@@ -48,6 +50,10 @@ pub struct Grid {
     clear: Vec<bool>,
 }
 impl Navigation {
+    pub(crate) fn open_frontier(root: &Path) -> Result<Self> {
+        Self::open_profile(root, FRONTIER_DATA, FRONTIER_HASH, "frontier_ground_static_v1",
+            (255, 255, 32, 32), &["K08", "L11"])
+    }
     pub(crate) fn open_regional(root: &Path) -> Result<Self> {
         Self::open_profile(
             root,

@@ -1,4 +1,4 @@
-"""Version 0.3.0: regional storage, combat and sale; disposable saves only."""
+"""Version 0.4.0: regional storage, combat and sale; disposable saves only."""
 from contextlib import closing, contextmanager
 import hashlib
 import socket
@@ -411,7 +411,7 @@ class RegionalProgressionTests(unittest.TestCase):
             self.tick(10.01)
         self.fail('safe resting did not restore HP')
 
-    def hunt(self,key):
+    def hunt(self,key,drop_definition=None):
         target=next(t for t in self.state['targets'] if t['spawn_key']==key)
         generation=target['generation'];identity=target['wire_id']
         for _ in range(100):
@@ -431,7 +431,7 @@ class RegionalProgressionTests(unittest.TestCase):
         else:self.fail('normal melee did not finish hunt')
         drop=next(c for c in self.state['corpses'] if c['spawn_key']==key and c['generation']==generation)
         self.pose(drop['x'],drop['y'])
-        item=dict(wire_id=drop['loot_wire_id'],definition_id=135 if key.startswith('K07') else 2033,quantity=1)
+        item=dict(wire_id=drop['loot_wire_id'],definition_id=drop_definition if drop_definition is not None else (135 if key.startswith('K07') else 2033),quantity=1)
         self.packet(struct.pack('<II',0x32c,drop['wire_id']))
         self.packet(pickup(item,drop['wire_id']));self.packet(place(item,0,0,1))
         self.assertIn(item['wire_id'],[i['wire_id'] for i in self.state['character']['items']])

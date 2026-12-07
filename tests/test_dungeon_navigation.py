@@ -1,4 +1,4 @@
-"""Dungeon/regional grid contracts and original collisions; no GUI or real saves."""
+"""Version 1.1.0: dungeon/regional/frontier grid contracts and original collisions; no GUI or real saves."""
 import json
 from pathlib import Path
 import random
@@ -194,15 +194,17 @@ class RegionalNavigationTests(unittest.TestCase):
                     bounded_route_segments=len(requests),physical_rectangles=len(physical),
                     positive_collision_control=obstacle)))
 
-    def test_regional_asset_failure_is_retryable_and_cache_isolated(self):
+    def asset_failure_contract(self, map_id='I09', frontier=False):
         outdoor=json.loads((ROOT/'arcane/data/field-navigation-v1.json').read_bytes())
         dungeon=json.loads(REGISTRY.read_bytes())
-        unique=sorted(set(self.data['assets'])-set(outdoor['assets'])-set(dungeon['assets']))
+        prior=set(outdoor['assets'])|set(dungeon['assets'])
+        if frontier:prior.update(json.loads((ROOT/'arcane/data/field-navigation-regional-v1.json').read_bytes())['assets'])
+        unique=sorted(set(self.data['assets'])-prior)
         self.assertTrue(unique)
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);fields=root/'field';fields.mkdir()
             for path in (ROOT/'runtime/field').glob('*.fld'):shutil.copyfile(path,fields/path.name)
-            for name in set(self.data['assets'])|set(outdoor['assets'])|set(dungeon['assets']):
+            for name in set(self.data['assets'])|prior:
                 target=root/name;target.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(ROOT/'runtime'/name,target)
             missing=root/unique[0];original=missing.read_bytes();missing.unlink()
             # Regional startup must validate its additional art/geometry before
@@ -210,7 +212,7 @@ class RegionalNavigationTests(unittest.TestCase):
             from prepare_runtime import SOURCE,build_client
             from arcane.character_store import CharacterStore
             import os,hashlib
-            runtime=root/'candidate.exe';runtime.write_bytes(build_client((SOURCE/'Main.exe').read_bytes())[0])
+            runtime=root/'candidate.exe';runtime.write_bytes(build_client((SOURCE/'Main.exe').read_bytes(),equipment_sale=frontier,frontier=frontier)[0])
             server=Path(os.environ.get('ARCANE_RUST_SERVER_TEST_BINARY',ROOT/'arcane/rust/target/debug'/('arcane-server.exe' if os.name=='nt' else 'arcane-server')))
             existing=root/'old.sqlite3';CharacterStore(existing)
             before=hashlib.sha256(existing.read_bytes()).hexdigest();fresh=root/'new.sqlite3'
@@ -222,15 +224,43 @@ class RegionalNavigationTests(unittest.TestCase):
             self.assertFalse(fresh.exists())
             def nav(map_id,point):return dict(op='navigation',map=map_id,**{'from':point,'to':point,'budget':4096})
             with self.session([str(self.binary),'--fields',str(fields)]) as send:
-                request=nav('I09',self.ANCHORS['I09'][0])
+                request=nav(map_id,self.ANCHORS[map_id][0])
                 self.assertIn('error',send(request))
-                for map_id,point in [('K07',HOMES['K07'][0]),('OLD',ARRIVALS[0])]:
-                    self.assertEqual(send(nav(map_id,point))['ok']['path'],[])
+                for independent_map,point in [('K07',HOMES['K07'][0]),('OLD',ARRIVALS[0])]:
+                    self.assertEqual(send(nav(independent_map,point))['ok']['path'],[])
                 missing.write_bytes(original+b'bad');self.assertIn('error',send(request))
                 missing.write_bytes(original);self.assertEqual(send(request)['ok']['path'],[])
-                field=fields/'I09.fld';raw=field.read_bytes();field.write_bytes(raw+b'changed')
+                field=fields/f'{map_id}.fld';raw=field.read_bytes();field.write_bytes(raw+b'changed')
                 self.assertIn('error',send(request))
                 field.write_bytes(raw);self.assertEqual(send(request)['ok']['path'],[])
 
+
+    def test_regional_asset_failure_is_retryable_and_cache_isolated(self):
+        self.asset_failure_contract()
+
+
+@unittest.skipUnless((ROOT/'runtime/field/K08.fld').is_file(),'preserved frontier assets unavailable')
+class FrontierNavigationTests(unittest.TestCase):
+    session=RegionalNavigationTests.session
+    run_fields=RegionalNavigationTests.run_fields
+    arguments=RegionalNavigationTests.arguments
+    connected_route=RegionalNavigationTests.connected_route
+    test_hunting_routes_against_native_collision=RegionalNavigationTests.test_hunting_and_supply_routes_against_original_terrain_and_static_rectangles
+    ANCHORS={'K08':[(4144,2992),(4784,2992),(4144,3792),(3344,3312),(4624,2288)],
+             'L11':[(4080,3856),(4720,3856),(4080,4656),(3280,4176),(4464,3152)]}
+
+    @classmethod
+    def setUpClass(cls):
+        cls.binary=ROOT/'arcane/rust/target/debug'/('arcane-fields.exe' if sys.platform=='win32' else 'arcane-fields')
+        if not cls.binary.is_file():raise unittest.SkipTest('build Rust field diagnostic')
+        cls.data=json.loads((ROOT/'arcane/data/field-navigation-frontier-v1.json').read_bytes())
+
+    asset_failure_contract=RegionalNavigationTests.asset_failure_contract
+
+    def test_frontier_assets_validate_before_save_mutation_and_retry(self):
+        self.asset_failure_contract('K08',frontier=True)
+
+    def test_frontier_registry_matches_preserved_assets(self):
+        self.assertEqual(json.loads(json.dumps(builder.build_frontier_navigation())),self.data)
 
 if __name__=='__main__':unittest.main()

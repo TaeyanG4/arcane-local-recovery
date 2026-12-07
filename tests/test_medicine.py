@@ -1,4 +1,4 @@
-"""Original Medicine contracts and opt-in schema11 storage integration.
+"""Version 1.1.0: Medicine contracts include restored disease/poison cures.
 
 Uses original x86 in isolated memory and a bounded diagnostic subprocess.
 Only disposable saves are used. No game GUI or actual character save is opened.
@@ -563,7 +563,7 @@ class MedicineContractsTests(unittest.TestCase):
         rows={r['symbol']:r['id'] for r in evidence['ability_symbols']}
         reqs={rows[name]:level for name,level in (
             ('II_MEDICINE_FIND_INFECTEDITEM',1),('II_MEDICINE_DISINFECTION',11),
-            ('II_MEDICINE_FIRSTAID',21))}
+            ('II_MEDICINE_FIRSTAID',21),('II_MEDICINE_CURE_DISEASE',31),('II_MEDICINE_CURE_POISON',41))}
         cases=[]
         for race in range(11):
             for stats in ([15,16,17,18],[1,2,3,4],[90,90,90,80],[99,99,99,52]):
@@ -592,7 +592,7 @@ class MedicineContractsTests(unittest.TestCase):
     def test_invalid_contracts_reject_without_encoding(self):
         base=dict(op='medicine_rules',race=0,points=[28,31,35,38],ability=1202)
         cases=[(dict(base,**change),None) for change in (
-            dict(ability=1203),dict(ability=1270),dict(race=11),dict(race=-1),
+            dict(ability=1205),dict(ability=1270),dict(race=11),dict(race=-1),
             dict(points=[1201,0,0,0]),dict(points=[1,2,3]))]
         base=dict(op='item_infection',owner=1,item=2,germ=492)
         cases.extend((dict(base,**change),None) for change in (

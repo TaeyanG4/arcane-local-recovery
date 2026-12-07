@@ -1,4 +1,4 @@
-"""Version 1.5.0: validate merchants by actor definition, preserving palette checks.
+"""Version 1.9.0: validate merchants by actor definition, preserving palette checks.
 
 This builder never launches the game. Verification reconstructs the exact Kelly
 base so unrelated executable modifications cannot pass the gate.
@@ -62,7 +62,24 @@ def _b(a,opcode,offset):buy._state(a,opcode,offset)
 def _abs(a,opcode,address):buy._abs(a,opcode,address)
 
 
-def sell_code(*,base=CODE_VA,loot=False,regional=False):
+# D132: definitions whose original unenchanted sale price and bag writer were
+# exercised. Starter clothing, shield rewards and ammunition are excluded.
+EQUIPMENT_DEFINITIONS = tuple(range(10, 35)) + tuple(range(40, 53)) + tuple(range(53, 62)) + tuple(range(81, 104))
+EQUIPMENT_DEFINITIONS = tuple(d for d in EQUIPMENT_DEFINITIONS if d not in (35, 50, 62))
+
+
+def sell_code(*,base=CODE_VA,loot=False,regional=False,equipment=False,frontier=False,infected=False,casters=False):
+    if casters and not infected:
+        raise ValueError('Caster sale requires infected loot')
+    if infected and not frontier:
+        raise ValueError('Infected sale requires frontier loot')
+    if frontier and (not loot or not regional or equipment):
+        raise ValueError('Frontier sale requires the regional loot core')
+    if equipment and (not loot or regional):
+        raise ValueError('Equipment sale requires its own guarded loot core')
+    sale_version = '05' if equipment else '04' if loot else '02'
+    sale_mode = 5 if equipment else 4
+
     if regional and not loot:
         raise ValueError('Regional sale requires the guarded loot core')
     # The optional core lives in a new section and shares guarded sale state.
@@ -80,7 +97,7 @@ def sell_code(*,base=CODE_VA,loot=False,regional=False):
     # EAX points just after magic here. Bounds are checked before version read.
     a.emit('9c 60 89 c6 29 c2 83 fa 30');a.branch('0f 85','fault_record')
     a.emit('8d 76 fc 66 83 7e 04 01');a.branch('0f 84','legacy_record')
-    a.emit('66 83 7e 04');a.emit('04' if loot else '02');a.branch('0f 85','fault_record')
+    a.emit('66 83 7e 04');a.emit(sale_version);a.branch('0f 85','fault_record')
     _b(a,'a1',buy.SESSION);a.emit('85 c0');a.branch('0f 84','fault_record')
     a.emit('39 46 08');a.branch('0f 85','finish')
     _abs(a,'8b 1d',0x58CCC0);a.emit('85 db');a.branch('0f 84','finish')
@@ -92,7 +109,7 @@ def sell_code(*,base=CODE_VA,loot=False,regional=False):
     a.emit('39 46 0c');a.branch('0f 85','finish')
     a.label('owner_ok')
     if loot:
-        _p(a,'83 3d',LOOT_MODE);a.emit('04');a.branch('0f 85','finish')
+        _p(a,'83 3d',LOOT_MODE);a.emit(f'{sale_mode:02x}');a.branch('0f 85','finish')
     for offset in (20,24):
         a.emit('f7 46');a.emit(f'{offset:02x} 00 00 00 80');a.branch('0f 85','fault_record')
     _bcmp(a,buy.SEEN,0);a.branch('0f 84','schema')
@@ -106,7 +123,7 @@ def sell_code(*,base=CODE_VA,loot=False,regional=False):
     a.emit('3d ff ff ff 7f');a.branch('0f 87','fault_record')
     buy._field_u31(a,32,'fault_record')
     a.emit('83 7e 24 00');a.branch('0f 85','fault_record')
-    a.emit('83 7e 28');a.emit('04' if loot else '02');a.branch('0f 85','fault_record')
+    a.emit('83 7e 28');a.emit(sale_version);a.branch('0f 85','fault_record')
     a.emit('80 7e 06 01');a.branch('0f 84','open_record')
     a.emit('80 7e 07 02');a.branch('0f 85','fault_record')
     for offset in (44,48):
@@ -186,11 +203,11 @@ def sell_code(*,base=CODE_VA,loot=False,regional=False):
     a.emit('83 7c 24 2c 00');a.branch('0f 85','open_reject')
     a.emit('8b 5c 24 28 85 db');a.branch('0f 84','open_reject')
     # CCreature+20 is its definition; +22 is animation/motion. CItem uses +22.
-    a.emit('66 83 7b 20');a.emit('3d' if loot else '47');a.branch('0f 85','open_reject')
+    a.emit('66 83 7b 20');a.emit('73' if equipment else '3d' if loot else '47');a.branch('0f 85','open_reject')
     a.emit('8b 43 48 85 c0');a.branch('0f 84','open_reject')
     a.emit('3d ff ff ff 7f');a.branch('0f 83','open_reject')
     if loot:
-        _pset(a,LOOT_MODE,4);_pset(a,LOOT_DEFINITION,0)
+        _pset(a,LOOT_MODE,sale_mode);_pset(a,LOOT_DEFINITION,0)
     _b(a,'a3',buy.PENDING_NPC);_bset(a,buy.PHASE,PENDING)
     a.emit('61 9d');a.branch('e9',0x428660)
     a.label('open_reject');a.emit('61 9d c2 08 00')
@@ -214,10 +231,19 @@ def sell_code(*,base=CODE_VA,loot=False,regional=False):
     a.emit('8b 5c 24 28 85 db');a.branch('0f 84','confirm_reject')
     a.emit('8b 7c 24 34 85 ff');a.branch('0f 84','confirm_reject')
     if loot:
-        a.emit('8b 44 24 2c 3d ef 07 00 00');a.branch('0f 84','loot_definition')
-        if regional:
-            a.emit('3d f1 07 00 00');a.branch('0f 84','loot_definition')
-        a.emit('3d 06 08 00 00');a.branch('0f 85','confirm_reject')
+        if equipment:
+            a.emit('8b 44 24 2c')
+            for definition in EQUIPMENT_DEFINITIONS:
+                a.emit('3d');a.word(definition);a.branch('0f 84','loot_definition')
+            a.branch('e9','confirm_reject')
+        else:
+            a.emit('8b 44 24 2c 3d ef 07 00 00');a.branch('0f 84','loot_definition')
+            if regional:
+                a.emit('3d f1 07 00 00');a.branch('0f 84','loot_definition')
+            if frontier:
+                for definition in ((2035,2061,2030,2037,2059) if casters else (2035,2061,2030,2037) if infected else (2035,2061)):
+                    a.emit('3d');a.word(definition);a.branch('0f 84','loot_definition')
+            a.emit('3d 06 08 00 00');a.branch('0f 85','confirm_reject')
         a.label('loot_definition')
         a.emit('0f b7 53 22 39 c2');a.branch('0f 85','confirm_reject')
         _p(a,'a3',LOOT_DEFINITION)
@@ -229,7 +255,8 @@ def sell_code(*,base=CODE_VA,loot=False,regional=False):
     # Original full-player reader leaves undyeable items at palette ff;
     # older live updates used 00. Both denote the unchanged item. Dye values
     # 01..fe still fail, independently of ownership/quantity/quote checks.
-    a.emit('80 bb 9e 00 00 00 00');a.branch('0f 84','palette_ok')
+    if not equipment:
+        a.emit('80 bb 9e 00 00 00 00');a.branch('0f 84','palette_ok')
     a.emit('80 bb 9e 00 00 00 ff');a.branch('0f 85','confirm_reject')
     a.label('palette_ok')
     a.emit('f6 43 46 04');a.branch('0f 85','confirm_reject')

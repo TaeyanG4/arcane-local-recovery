@@ -106,6 +106,25 @@ fn handle(r: &Value) -> Result<Value> {
                 "initial":rules::initial_points(&field::<Vec<u8>>(r, "appearance")?)?,
             }));
         }
+        "recovery_rules" => {
+            return Ok(json!({"mp":rules::natural_mp_recovery(
+                field(r,"intelligence")?, field(r,"traits")?, field(r,"hp")?, field(r,"max_hp")?)}));
+        }
+        "meditation_rules" => {
+            return Ok(json!({"hp":rules::meditation_hp_recovery(field(r,"stamina")?, field(r,"traits")?, field(r,"race")?),
+                "mp":rules::meditation_mp_recovery(field(r,"intelligence")?, field(r,"traits")?, field(r,"hp")?, field(r,"max_hp")?, field(r,"race")?),
+                "growth":rules::grow_self_buff_once(field(r,"points")?,rules::SUPER_ID)?}));
+        }
+        "physical_recovery_rules" => {
+            return Ok(json!({"hp":rules::natural_hp_recovery(field(r,"stamina")?, field(r,"traits")?),
+                "pp":rules::natural_pp_recovery(field(r,"strength")?, field(r,"dexterity")?)?}));
+        }
+        "attack_spell_rules" => {
+            let knowledge=field(r,"knowledge")?;let race=field(r,"race")?;
+            return Ok(json!({"cap":rules::attack_spell_cap(knowledge,race)?,
+                "growth":rules::grow_attack_spell_once(field(r,"points")?,knowledge)?,
+                "advance":rules::advance_attack_spell(field(r,"xp")?,race,knowledge)?}));
+        }
         "melee_rules" => {
             let knowledge = field(r, "knowledge")?;
             let race = field(r, "race")?;

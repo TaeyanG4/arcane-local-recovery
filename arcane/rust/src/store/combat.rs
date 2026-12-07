@@ -90,11 +90,50 @@ pub struct Fireball {
     pub target: Encounter,
     pub source: [u16; 3],
     damage: u16,
+    pub ability: u32,
+    knowledge: u8,
+}
+/// One committed ammunition debit authorizes one fixed-aim impact. Never cloned.
+pub struct BowShot {
+    database: PathBuf,
+    owner: u32,
+    pub target: Encounter,
+    pub source: [u16; 3],
+    pub weapon: u16,
+    damage: u16,
+}
+enum RangedHit {
+    Spell(Fireball),
+    Bow(BowShot),
+    Explosion { target: Encounter, damage: u16 },
+}
+impl RangedHit {
+    fn target(&self) -> &Encounter {
+        match self {
+            Self::Spell(s) => &s.target,
+            Self::Bow(s) => &s.target,
+            Self::Explosion { target, .. } => target,
+        }
+    }
+    fn damage(&self) -> u16 {
+        match self {
+            Self::Spell(s) => s.damage,
+            Self::Bow(s) => s.damage,
+            Self::Explosion { damage, .. } => *damage,
+        }
+    }
+    fn knowledge(&self) -> u8 {
+        match self {
+            Self::Spell(s) => s.knowledge,
+            Self::Explosion { .. } => rules::ATSHU_ID,
+            Self::Bow(_) => rules::BOW_ID,
+        }
+    }
 }
 
 // Server-owned session position, never deserialized from a client request.
 // Persistent encounter coordinates remain the original configured home.
-fn live_target(mut stored: Encounter, live: Option<&Encounter>) -> Result<Encounter> {
+pub(super) fn live_target(mut stored: Encounter, live: Option<&Encounter>) -> Result<Encounter> {
     if let Some(live) = live {
         if stored.owner_id != live.owner_id
             || stored.wire_id != live.wire_id
@@ -126,10 +165,30 @@ fn protection(db: &Connection, c: &SavedCharacter, now: i64) -> Result<u16> {
             .iter()
             .any(|i| i.definition_id == 113 && i.quantity == 1 && i.container == 1 && i.slot == 17);
     let cat: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM ability_effects WHERE owner_id=?1 AND ability_id=1270 AND state='ACTIVE' AND cast_at_epoch_ms<=?2 AND expires_at_epoch_ms>?2 AND last_seen_epoch_ms<=?2)",params![c.actor.id,now],|r|r.get(0))?;
-    Ok(u16::from(guarded) + u16::from(cat) + crate::equipment::armor_reduction(items, strength))
+    let power_armor = c.effects.iter().any(|e| {
+        e.ability_id == rules::POWER_ARMOR_ABILITY
+            && e.state == "ACTIVE"
+            && e.cast_at_epoch_ms <= now
+            && e.last_seen_epoch_ms <= now
+            && now < e.expires_at_epoch_ms
+    });
+    Ok(u16::from(guarded)
+        + u16::from(cat)
+        + crate::equipment::armor_reduction(items, strength)
+        + if power_armor {
+            rules::POWER_ARMOR_REDUCTION
+        } else {
+            0
+        })
 }
 
 pub fn fireball_target(c: &SavedCharacter, target: &Encounter) -> bool {
+    ranged_target(c, target, rules::FIREBALL_RANGE)
+}
+pub fn bow_target(c: &SavedCharacter, target: &Encounter) -> bool {
+    c.actor.battle_mode == 1 && ranged_target(c, target, rules::BOW_RANGE)
+}
+fn ranged_target(c: &SavedCharacter, target: &Encounter, range: i64) -> bool {
     let dx = i64::from(c.actor.x) - i64::from(target.x);
     let dy = i64::from(c.actor.y) - i64::from(target.y);
     target.owner_id == c.actor.id
@@ -138,7 +197,7 @@ pub fn fireball_target(c: &SavedCharacter, target: &Encounter) -> bool {
         && target.map == c.actor.map
         && c.actor.hp > 0
         && c.actor.z.abs_diff(target.z) <= 32
-        && dx * dx + dy * dy <= rules::FIREBALL_RANGE * rules::FIREBALL_RANGE
+        && dx * dx + dy * dy <= range * range
 }
 
 #[derive(Deserialize)]
@@ -160,6 +219,23 @@ struct Spawn {
     hp: u16,
 }
 const SPAWNS: &[Spawn] = &[
+    // local_caster_hunt_v1: original species/loot; local placement, HP and pacing.
+    Spawn { key: "K08/beholder/01", map: "K08", definition: 193, xy: [5552, 3376], hp: 220 },
+    Spawn { key: "L11/beholder/01", map: "L11", definition: 193, xy: [5520, 4176], hp: 220 },
+    // local_infected_hunt_v1: AddItem definitions are native; placement/HP are local.
+    Spawn { key: "K08/slime/01", map: "K08", definition: 169, xy: [4944, 3152], hp: 80 },
+    Spawn { key: "K08/zombie/01", map: "K08", definition: 167, xy: [4304, 3952], hp: 160 },
+    Spawn { key: "L11/slime/01", map: "L11", definition: 169, xy: [4880, 4016], hp: 80 },
+    Spawn { key: "L11/zombie/01", map: "L11", definition: 167, xy: [4240, 4816], hp: 160 },
+    // local_frontier_hunt_v1: native species; local homes, damage and respawn.
+    Spawn { key: "K08/orc/01", map: "K08", definition: 153, xy: [4784, 2992], hp: 240 },
+    Spawn { key: "K08/orc/02", map: "K08", definition: 153, xy: [4144, 3792], hp: 240 },
+    Spawn { key: "K08/goblin/01", map: "K08", definition: 196, xy: [3344, 3312], hp: 240 },
+    Spawn { key: "K08/goblin/02", map: "K08", definition: 196, xy: [4624, 2288], hp: 240 },
+    Spawn { key: "L11/orc/01", map: "L11", definition: 153, xy: [4720, 3856], hp: 240 },
+    Spawn { key: "L11/orc/02", map: "L11", definition: 153, xy: [4080, 4656], hp: 240 },
+    Spawn { key: "L11/goblin/01", map: "L11", definition: 196, xy: [3280, 4176], hp: 240 },
+    Spawn { key: "L11/goblin/02", map: "L11", definition: 196, xy: [4464, 3152], hp: 240 },
     // local_selian_hunt_v1: original species, explicitly reconstructed homes,
     // health and pacing. Entry and supply anchors stay outside aggro range.
     Spawn {
@@ -401,6 +477,18 @@ pub(crate) fn validate_dungeon_placements(catalog: &crate::fields::Catalog) -> R
     }
     Ok(())
 }
+pub fn frontier_map(map: &str) -> bool { matches!(map, "K08" | "L11") }
+pub(crate) fn validate_frontier_placements(catalog: &crate::fields::Catalog) -> Result<()> {
+    for map in ["K08", "L11"] {
+        let grid = catalog.navigation(map)?.ok_or(Error("missing frontier navigation"))?;
+        for spawn in SPAWNS.iter().filter(|s| s.map == map) {
+            if !grid.contains(spawn.xy) {
+                return Err(Error("frontier spawn outside validated ground"));
+            }
+        }
+    }
+    Ok(())
+}
 pub fn regional_map(map: &str) -> bool {
     matches!(map, "I08" | "I09")
 }
@@ -418,6 +506,145 @@ pub(crate) fn validate_regional_placements(catalog: &crate::fields::Catalog) -> 
     Ok(())
 }
 impl Store {
+    /// A direct spell commits cost, damage, growth and any corpse together.
+    /// The caller's target is a server-owned windup, never client-supplied data.
+    pub(crate) fn cast_explosion_at(
+        &self,
+        owner: u32,
+        revision: i64,
+        target: &Encounter,
+        now: i64,
+        live: Option<&Encounter>,
+    ) -> Result<AttackResult> {
+        // Local uniform roll within the original property's 30..40 interval.
+        let damage = loop {
+            let mut raw = [0u8; 1];
+            getrandom::fill(&mut raw).map_err(|_| Error("spell entropy unavailable"))?;
+            if raw[0] < 253 {
+                break 30 + u16::from(raw[0] % 11);
+            }
+        };
+        self.resolve_hit(
+            owner,
+            revision,
+            target.wire_id,
+            target.revision,
+            now,
+            Some(RangedHit::Explosion {
+                target: target.clone(),
+                damage,
+            }),
+            live,
+        )
+    }
+    pub(crate) fn launch_bow(
+        &self,
+        owner: u32,
+        revision: i64,
+        live: &Encounter,
+        now: i64,
+    ) -> Result<(SavedCharacter, BowShot, Item, u16)> {
+        let mut db = self.connect()?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let c = check_revision(&tx, owner, revision)?;
+        let stored = tx
+            .query_row(
+                "SELECT * FROM encounters WHERE owner_id=?1 AND wire_id=?2",
+                params![owner, live.wire_id],
+                decode_encounter,
+            )
+            .optional()?
+            .ok_or(Error("bow target unavailable"))?;
+        let target = live_target(stored, Some(live))?;
+        if !bow_target(&c, &target) {
+            return Err(Error("bow target unavailable"));
+        }
+        let items = c.actor.items.as_ref().ok_or(Error("missing inventory"))?;
+        let weapon = items
+            .iter()
+            .find(|i| i.container == 1 && i.slot == 16)
+            .and_then(|i| crate::equipment::weapon(i.definition_id))
+            .filter(|w| w.knowledge == rules::BOW_ID)
+            .ok_or(Error("bow not equipped"))?;
+        let race = c.actor.appearance[10];
+        let xp = c.actor.knowledge_xp.ok_or(Error("missing knowledge"))?[rules::BOW_ID as usize];
+        if c.effective_strength(now) < weapon.strength
+            || rules::level_for_experience(xp, rules::melee_cap(race, rules::BOW_ID)?)?
+                < weapon.level
+        {
+            return Err(Error("bow requirements not met"));
+        }
+        rules::advance_melee(xp, race, rules::BOW_ID)?;
+        let ammo =
+            crate::equipment::ammunition(weapon.definition).ok_or(Error("unsupported bow"))?;
+        let item = items
+            .iter()
+            .filter(|i| i.container == 0 && i.definition_id == ammo)
+            .min_by_key(|i| i.slot)
+            .ok_or(Error("bow ammunition missing"))?
+            .clone();
+        let remaining = item
+            .quantity
+            .checked_sub(1)
+            .ok_or(Error("invalid ammunition quantity"))?;
+        let damage = nutrition::melee_damage(
+            &tx,
+            &c,
+            c.physical_damage(crate::equipment::damage(c.effective_strength(now), Some(weapon.definition)), now),
+        )?;
+        if remaining == 0 {
+            tx.execute("DELETE FROM items WHERE wire_id=?1", [item.wire_id])?;
+        } else {
+            tx.execute(
+                "UPDATE items SET quantity=?1 WHERE wire_id=?2",
+                params![remaining, item.wire_id],
+            )?;
+        }
+        bump(&tx, owner)?;
+        let shot = BowShot {
+            database: self.path.clone(),
+            owner,
+            source: [c.actor.x, c.actor.y, c.actor.z],
+            target,
+            weapon: weapon.definition,
+            damage,
+        };
+        Ok((finish(tx, owner)?, shot, item, remaining))
+    }
+    pub(crate) fn impact_bow(
+        &self,
+        owner: u32,
+        revision: i64,
+        shot: BowShot,
+        live: &Encounter,
+        now: i64,
+    ) -> Result<AttackResult> {
+        if shot.database != self.path || shot.owner != owner {
+            return Err(Error("bow owner changed"));
+        }
+        let dx = i64::from(live.x) - i64::from(shot.target.x);
+        let dy = i64::from(live.y) - i64::from(shot.target.y);
+        if live.wire_id != shot.target.wire_id
+            || live.generation != shot.target.generation
+            || live.z.abs_diff(shot.target.z) > 32
+            || dx * dx + dy * dy > 24 * 24
+        {
+            return Err(Error("bow target missed"));
+        }
+        self.resolve_hit(
+            owner,
+            revision,
+            shot.target.wire_id,
+            shot.target.revision,
+            now,
+            Some(RangedHit::Bow(shot)),
+            Some(live),
+        )
+    }
+    pub(crate) fn supports_frontier(&self) -> Result<bool> {
+        let version: u32 = self.connect()?.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        Ok(version >= 24)
+    }
     pub(crate) fn supports_regional(&self) -> Result<bool> {
         let version: u32 = self
             .connect()?
@@ -431,7 +658,7 @@ impl Store {
         Ok(version >= 9)
     }
 }
-fn decode_encounter(r: &rusqlite::Row<'_>) -> rusqlite::Result<Encounter> {
+pub(super) fn decode_encounter(r: &rusqlite::Row<'_>) -> rusqlite::Result<Encounter> {
     Ok(Encounter {
         owner_id: r.get("owner_id")?,
         spawn_key: r.get("spawn_key")?,
@@ -532,6 +759,14 @@ impl Store {
         generation: i64,
         live: Option<&Encounter>,
     ) -> Result<(SavedCharacter, Fireball)> {
+        self.launch_attack_spell_at(owner,revision,target_id,generation,live,rules::FIREBALL_ABILITY)
+    }
+    pub(crate) fn launch_attack_spell_at(
+        &self,owner:u32,revision:i64,target_id:u32,generation:i64,
+        live:Option<&Encounter>,ability:u32,
+    )->Result<(SavedCharacter,Fireball)> {
+        let (knowledge,minimum,maximum,_)=rules::fireball_spec(ability)?;
+        let (level,mp)=rules::attack_spell_requirements(ability)?;
         let mut db = self.connect()?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let c = check_revision(&tx, owner, revision)?;
@@ -547,25 +782,27 @@ impl Store {
         if target.generation != generation || !fireball_target(&c, &target) {
             return Err(Error("fireball target unavailable"));
         }
-        let xp = c.actor.knowledge_xp.ok_or(Error("missing knowledge"))?[rules::ATSHU_ID as usize];
-        if rules::level_for_experience(xp, rules::atshu_cap(c.actor.appearance[10])?)? < 1 {
-            return Err(Error("Atshu knowledge insufficient"));
+        let xp = c.actor.knowledge_xp.ok_or(Error("missing knowledge"))?[knowledge as usize];
+        if ability==rules::ICE_ARROW_ABILITY && !tactics::ability_enabled(&tx,ability)? {return Err(Error("ice schema not enabled"));}
+        if rules::level_for_experience(xp, rules::attack_spell_cap(knowledge,c.actor.appearance[10])?)? < level {
+            return Err(Error(if knowledge==rules::PASHAT_SPELL_ID {"Pashat knowledge insufficient"} else {"Atshu knowledge insufficient"}));
         }
-        rules::advance_atshu(xp, c.actor.appearance[10])?;
-        if c.actor.mp < rules::FIREBALL_MP {
-            return Err(Error("fireball MP insufficient"));
+        rules::advance_attack_spell(xp,c.actor.appearance[10],knowledge)?;
+        if c.actor.mp < mp {
+            return Err(Error(if ability==rules::ICE_ARROW_ABILITY {"Ice Arrow MP insufficient"} else {"fireball MP insufficient"}));
         }
         // Rejection sampling avoids modulo bias; the roll never comes from wire.
         let roll = loop {
             let mut raw = [0u8; 1];
             getrandom::fill(&mut raw).map_err(|_| Error("spell entropy unavailable"))?;
-            if raw[0] < 252 {
-                break raw[0] % 9;
+            let width=maximum-minimum+1;
+            if u16::from(raw[0]) < 256/width*width {
+                break u16::from(raw[0]) % width;
             }
         };
         tx.execute(
             "UPDATE characters SET mp=mp-?1 WHERE id=?2",
-            params![rules::FIREBALL_MP, owner],
+            params![mp, owner],
         )?;
         bump(&tx, owner)?;
         let permit = Fireball {
@@ -573,7 +810,9 @@ impl Store {
             owner,
             source: [c.actor.x, c.actor.y, c.actor.z],
             target,
-            damage: 10 + u16::from(roll),
+            damage: minimum + roll,
+            ability,
+            knowledge,
         };
         Ok((finish(tx, owner)?, permit))
     }
@@ -603,7 +842,7 @@ impl Store {
             spell.target.wire_id,
             spell.target.revision,
             now,
-            Some(spell),
+            Some(RangedHit::Spell(spell)),
             live,
         )
     }
@@ -636,7 +875,14 @@ impl Store {
                 return Err(Error("regional hunting migration required"));
             }
         }
-        if matches!(map, "L12" | "OLD") || regional_map(map) {
+        if frontier_map(map) {
+            let version: u32 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
+            if version < 24 { return Err(Error("frontier hunting migration required")); }
+        }
+        let infected = ailments::combat_enabled(&tx)?;
+        let casters = tactics::ability_enabled(&tx,rules::CONFUSION_ABILITY)?;
+        let allowed = |s: &&Spawn| s.map == map && (infected || !matches!(s.definition,167|169)) && (casters || s.definition!=193);
+        if matches!(map, "L12" | "OLD") || regional_map(map) || frontier_map(map) {
             let existing = tx
                 .prepare(
                     "SELECT * FROM encounters WHERE owner_id=?1 AND (map=?2 OR spawn_key LIKE ?3)",
@@ -644,9 +890,13 @@ impl Store {
                 .query_map(params![owner, map, format!("{map}/%")], decode_encounter)?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
             if !existing.is_empty()
-                && (existing.len() != SPAWNS.iter().filter(|s| s.map == map).count()
+                && (existing.len() != SPAWNS.iter().filter(allowed).count()
+                    && !(infected && existing.len()==SPAWNS.iter().filter(|s|s.map==map && !matches!(s.definition,167|169|193)).count()
+                        && existing.iter().all(|row|!matches!(row.definition_id,167|169|193)))
+                    && !(casters && existing.len()==SPAWNS.iter().filter(|s|s.map==map && s.definition!=193).count()
+                        && existing.iter().all(|row|row.definition_id!=193))
                     || existing.iter().any(|r| {
-                        !SPAWNS.iter().filter(|s| s.map == map).any(|s| {
+                        !SPAWNS.iter().filter(allowed).any(|s| {
                             r.spawn_key == s.key
                                 && r.map == s.map
                                 && r.definition_id == s.definition
@@ -666,7 +916,7 @@ impl Store {
                 }));
             }
         }
-        for s in SPAWNS.iter().filter(|s| s.map == map) {
+        for s in SPAWNS.iter().filter(allowed) {
             let exists: bool = tx.query_row(
                 "SELECT EXISTS(SELECT 1 FROM encounters WHERE owner_id=?1 AND spawn_key=?2)",
                 params![owner, s.key],
@@ -711,16 +961,33 @@ impl Store {
             Some(live),
         )
     }
+    /// Current client melee: no weapon grows MartialArt; old clients use the
+    /// unchanged wrapper below. The same transaction commits damage and growth.
+    pub(crate) fn resolve_attack_progress(
+        &self, owner: u32, revision: i64, target: &Encounter,
+        now: i64, dynamic: bool,
+    ) -> Result<AttackResult> {
+        self.resolve_hit_progress(owner, revision, target.wire_id, target.revision,
+            now, None, if dynamic { Some(target) } else { None }, true)
+    }
     #[allow(clippy::too_many_arguments)]
     fn resolve_hit(
+        &self, owner: u32, revision: i64, target_id: u32, target_revision: i64,
+        now: i64, spell: Option<RangedHit>, live: Option<&Encounter>,
+    ) -> Result<AttackResult> {
+        self.resolve_hit_progress(owner, revision, target_id, target_revision, now, spell, live, false)
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn resolve_hit_progress(
         &self,
         owner: u32,
         revision: i64,
         target_id: u32,
         target_revision: i64,
         now: i64,
-        spell: Option<Fireball>,
+        spell: Option<RangedHit>,
         live: Option<&Encounter>,
+        martial: bool,
     ) -> Result<AttackResult> {
         let mut db = self.connect()?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -737,8 +1004,8 @@ impl Store {
         let policy = crate::creatures::combat(target.definition_id)
             .ok_or(Error("unsupported combat creature"))?;
         let valid = if let Some(spell) = &spell {
-            target.generation == spell.target.generation
-                && target.map == spell.target.map
+            target.generation == spell.target().generation
+                && target.map == spell.target().map
                 && target.state == "alive"
                 && target.hp > 0
                 && target.map == c.actor.map
@@ -746,11 +1013,28 @@ impl Store {
         } else {
             target.revision == target_revision
                 && target.state == "alive"
+                && c.actor.hp > 0
                 && target.map == c.actor.map
                 && nearby(c.actor.x, c.actor.y, target.x, target.y)
         };
         if !valid {
             return Err(Error("combat target changed or too distant"));
+        }
+        let direct = matches!(spell, Some(RangedHit::Explosion { .. }));
+        if direct {
+            if !fireball_target(&c, &target) {
+                return Err(Error("combat target changed or too distant"));
+            }
+            let xp =
+                c.actor.knowledge_xp.ok_or(Error("missing knowledge"))?[rules::ATSHU_ID as usize];
+            if rules::level_for_experience(xp, rules::atshu_cap(c.actor.appearance[10])?)?
+                < rules::EXPLOSION_LEVEL
+            {
+                return Err(Error("Atshu knowledge insufficient"));
+            }
+            if c.actor.mp < rules::EXPLOSION_MP {
+                return Err(Error("Explosion MP insufficient"));
+            }
         }
         let points = c.actor.base_points.ok_or(Error("missing base progress"))?;
         let knowledge = c.actor.knowledge_xp.ok_or(Error("missing knowledge"))?;
@@ -760,49 +1044,69 @@ impl Store {
             crate::equipment::weapon(i.definition_id).is_some() && i.container == 1 && i.slot == 16
         });
         let armed = spell.is_none() && weapon.is_some();
-        let (new_points, mp) = if spell.is_some() {
+        if spell.is_none()
+            && weapon.is_some_and(|i| crate::equipment::ammunition(i.definition_id).is_some())
+        {
+            return Err(Error("bow requires projectile"));
+        }
+        let (new_points, mp) = if let Some(shot) = &spell {
             let race = c.actor.appearance[10];
-            let cap = rules::atshu_cap(race)?;
-            let old_xp = knowledge[rules::ATSHU_ID as usize];
-            let new_xp = rules::advance_atshu(old_xp, race)?;
+            let skill = shot.knowledge();
+            let bow = skill == rules::BOW_ID;
+            let cap = if bow {
+                rules::melee_cap(race, skill)?
+            } else {
+                rules::attack_spell_cap(skill,race)?
+            };
+            let old_xp = knowledge[skill as usize];
+            let new_xp = if bow {
+                rules::advance_melee(old_xp, race, skill)?
+            } else {
+                rules::advance_attack_spell(old_xp,race,skill)?
+            };
             let new_points = if rules::level_for_experience(new_xp, cap)?
                 > rules::level_for_experience(old_xp, cap)?
             {
-                rules::grow_atshu_once(points)?
+                if bow {
+                    rules::grow_melee_once(points, skill)?
+                } else {
+                    rules::grow_attack_spell_once(points,skill)?
+                }
             } else {
                 points
             };
             if new_xp != old_xp {
-                tx.execute("UPDATE knowledge_progress SET experience=?1 WHERE owner_id=?2 AND knowledge_id=3",params![new_xp,owner])?;
+                tx.execute("UPDATE knowledge_progress SET experience=?1 WHERE owner_id=?2 AND knowledge_id=?3",params![new_xp,owner,skill])?;
             }
             if new_points != points {
                 tx.execute("UPDATE base_stat_progress SET str_points=?1,dex_points=?2,int_points=?3,sta_points=?4 WHERE owner_id=?5",params![new_points[0],new_points[1],new_points[2],new_points[3],owner])?;
             }
             (
                 new_points,
-                c.actor.mp.min(rules::maximum_mp(new_points, race)?),
+                (c.actor.mp - if direct { rules::EXPLOSION_MP } else { 0 })
+                    .min(rules::maximum_mp(new_points, race)?),
             )
-        } else if armed {
+        } else if armed || martial {
             let race = c.actor.appearance[10];
-            let definition = weapon
-                .ok_or(Error("missing equipped weapon"))?
-                .definition_id;
-            let spec = crate::equipment::weapon(definition).ok_or(Error("unsupported weapon"))?;
-            let cap = rules::melee_cap(race, spec.knowledge)?;
-            let old_xp = knowledge[spec.knowledge as usize];
-            let new_xp = rules::advance_melee(old_xp, race, spec.knowledge)?;
-            if strength < spec.strength || rules::level_for_experience(old_xp, cap)? < spec.level {
-                return Err(Error(crate::equipment::requirement_error(definition)));
+            let spec = weapon.and_then(|w| crate::equipment::weapon(w.definition_id));
+            let skill = spec.map_or(rules::MARTIAL_ID, |w| w.knowledge);
+            let cap = rules::melee_cap(race, skill)?;
+            let old_xp = knowledge[skill as usize];
+            let new_xp = rules::advance_melee(old_xp, race, skill)?;
+            if let (Some(spec), Some(item)) = (spec, weapon) {
+                if strength < spec.strength || rules::level_for_experience(old_xp, cap)? < spec.level {
+                    return Err(Error(crate::equipment::requirement_error(item.definition_id)));
+                }
             }
             let new_points = if rules::level_for_experience(new_xp, cap)?
                 > rules::level_for_experience(old_xp, cap)?
             {
-                rules::grow_melee_once(points, spec.knowledge)?
+                rules::grow_melee_once(points, skill)?
             } else {
                 points
             };
             if new_xp != old_xp {
-                tx.execute("UPDATE knowledge_progress SET experience=?1 WHERE owner_id=?2 AND knowledge_id=?3",params![new_xp,owner,spec.knowledge])?;
+                tx.execute("UPDATE knowledge_progress SET experience=?1 WHERE owner_id=?2 AND knowledge_id=?3",params![new_xp,owner,skill])?;
             }
             if new_points != points {
                 tx.execute("UPDATE base_stat_progress SET str_points=?1,dex_points=?2,int_points=?3,sta_points=?4 WHERE owner_id=?5",params![new_points[0],new_points[1],new_points[2],new_points[3],owner])?;
@@ -816,8 +1120,8 @@ impl Store {
         };
         let damage = spell.as_ref().map_or_else(
             // Local restoration damage policy; not the original server formula.
-            || crate::equipment::damage(strength, weapon.map(|i| i.definition_id)),
-            |s| s.damage,
+            || c.physical_damage(crate::equipment::damage(strength, weapon.map(|i| i.definition_id)), now),
+            |s| s.damage(),
         );
         let damage = if spell.is_none() {
             nutrition::melee_damage(&tx, &c, damage)?
@@ -832,11 +1136,11 @@ impl Store {
                     || c.actor.z.abs_diff(target.z) > 32)
         {
             0
+        } else if target.definition_id==193 {
+            policy.damage.saturating_sub(tactics::spell_reduction(&tx,owner,&target,now)?).max(1)
         } else {
-            policy
-                .damage
-                .saturating_sub(protection(&tx, &c, now)?)
-                .max(1)
+            policy.damage.saturating_sub(tactics::attack_reduction(&tx,owner,&target,now)?)
+                .saturating_sub(protection(&tx,&c,now)?).max(1)
         };
         let hp = if target_hp == 0 {
             i32::from(c.actor.hp)
@@ -866,10 +1170,19 @@ impl Store {
             return Err(Error("combat target changed"));
         }
         if target_hp == 0 {
+            if tactics::enabled(&tx)? {
+                tx.execute(
+                    "DELETE FROM target_effects WHERE owner_id=?1 AND spawn_key=?2",
+                    params![owner, target.spawn_key],
+                )?;
+            }
             let drop = policy.drop;
             tx.execute("INSERT INTO kill_claims(owner_id,spawn_key,generation,defeated_wire_id,claimed_at_epoch_ms,experience_delta,drop_definition,drop_quantity,loot_state) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",
                 params![owner,target.spawn_key,target.generation,target_id,now,policy.experience,drop,u8::from(drop.is_some()),if drop.is_some() {"pending"} else {"none"}])?;
             medicine::seed_loot(&tx, owner, &target.spawn_key, target.generation, drop)?;
+        }
+        if target_hp>0 && matches!(&spell,Some(RangedHit::Spell(s)) if s.ability==rules::ICE_ARROW_ABILITY) {
+            tactics::ice_impact(&tx,owner,&target,now)?;
         }
         let (map, x, y, z, battle) = if collapsed {
             ("K07", 4208, 3696, 0, 0)
@@ -896,11 +1209,14 @@ impl Store {
             tx.execute("INSERT INTO corpses(wire_id,owner_id,spawn_key,generation,map,definition_id,x,y,z,loot_wire_id,visible_until_epoch_ms) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
                 params![target_id,owner,target.spawn_key,target.generation,target.map,target.definition_id,target.x,target.y,target.z,loot,visible])?;
         }
-        if (armed || spell.is_some()) && mp != c.actor.mp {
+        if mp != c.actor.mp {
             tx.execute(
                 "UPDATE characters SET mp=?1 WHERE id=?2",
                 params![mp, owner],
             )?;
+        }
+        if collapsed || target_hp > 0 && counter_damage > 0 {
+            ailments::impact(&tx,owner,target.definition_id,collapsed,now)?;
         }
         nutrition::clamp(&tx, owner)?;
         let updated = tx.query_row(
@@ -949,6 +1265,10 @@ impl Store {
     ) -> Result<(SavedCharacter, u16, bool)> {
         self.monster_impact(owner, revision, live, Some(aim), now)
     }
+    pub(crate) fn monster_spell_hit(&self,owner:u32,revision:i64,live:&Encounter,point:[u16;3],now:i64)->Result<(SavedCharacter,u16,bool)> {
+        if live.definition_id!=193 { return Err(Error("unsupported caster")); }
+        self.monster_impact(owner,revision,live,Some(point),now)
+    }
     fn monster_impact(
         &self,
         owner: u32,
@@ -979,16 +1299,18 @@ impl Store {
             || target.map != c.actor.map
             || c.actor.z.abs_diff(point[2]) > 32
             || dx * dx + dy * dy > radius * radius
-            || aim.is_some() && target.definition_id != 162
+            || aim.is_some() && !matches!(target.definition_id,162|193)
         {
             return Err(Error("monster strike no longer in range"));
         }
         let policy = crate::creatures::combat(target.definition_id)
             .ok_or(Error("unsupported combat creature"))?;
-        let damage = policy
-            .damage
-            .saturating_sub(protection(&tx, &c, now)?)
-            .max(1);
+        let damage = if target.definition_id==193 {
+            policy.damage.saturating_sub(tactics::spell_reduction(&tx,owner,&target,now)?).max(1)
+        } else {
+            policy.damage.saturating_sub(tactics::attack_reduction(&tx,owner,&target,now)?)
+                .saturating_sub(protection(&tx,&c,now)?).max(1)
+        };
         let collapsed = c.actor.hp <= damage;
         let hp = if collapsed {
             (c.maximum_hp() / 2).max(1)
@@ -1010,6 +1332,7 @@ impl Store {
             "UPDATE characters SET hp=?1,map=?2,x=?3,y=?4,z=?5,battle_mode=?6 WHERE id=?7",
             params![hp, map, x, y, z, battle, owner],
         )?;
+        ailments::impact(&tx,owner,target.definition_id,collapsed,now)?;
         bump(&tx, owner)?;
         Ok((finish(tx, owner)?, damage, collapsed))
     }

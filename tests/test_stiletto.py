@@ -1,4 +1,4 @@
-"""Version 1.5.0: bounded weapon-family navigation and sword transactions; never GUI."""
+"""Version 1.9.0: six armor categories and bounded native catalog; never GUI."""
 import contextlib
 import io
 import runpy
@@ -345,7 +345,7 @@ class SwordFamilyTests(unittest.TestCase):
                 listing=ArchiveReader(bytes.fromhex(opening['frames'][0])[20:])
                 keys=[listing.cstring().decode('cp949') for _ in range(struct.unpack('<H',listing.read(2))[0])]
                 self.assertEqual(len(keys),len(set(keys)))
-                self.assertLessEqual(len(keys),64)
+                self.assertLessEqual(len(keys),192)
                 before=self.snapshot()
                 player=self.state['character']['object_id'];npc=self.npc['wire_id']
                 with contextlib.chdir(ROOT),contextlib.redirect_stdout(io.StringIO()):
@@ -374,12 +374,13 @@ class SwordFamilyTests(unittest.TestCase):
                     table=codec.get(scope['NPC']+0x3f84)
                     enabled=[key for i,key in enumerate(keys) if key!='#init' and codec.get(codec.get(table+i*4)+8)]
                     self.assertCountEqual(enabled,expected)
-                    self.assertLessEqual(len(enabled),6)
+                    self.assertLessEqual(len(enabled),8)
                     self.assertEqual(codec.get(scope['UI']+0x1c0),len(expected))
                     # Each shadow triplet must contain the entire key: never
                     # rejoin wrapped lines to conceal a layout failure.
                     for key in expected:
-                        self.assertEqual(scope['drawn'].count(key.encode('cp949')),3)
+                        self.assertEqual(scope['drawn'].count(key.encode('cp949')),3,
+                                         (key,[s.decode('cp949') for s in scope['drawn']]))
                     drawing=list(scope['drawn'])
                     if notice:
                         for _ in range(3):drawing.remove(notice.encode('cp949'))
@@ -409,11 +410,14 @@ class SwordFamilyTests(unittest.TestCase):
                     shown(expected,notice)
                 scope['drawn'].clear()
                 dispatch(opening['frames'][:1])
-                root_keys=['검','도끼']+(['가죽 방어구'] if '가죽 방어구' in categories else [])+['닫기']
+                armor_categories=['가죽 방어구','스튜드 방어구','체인 방어구','밴디드 방어구','스케일 방어구','플레이트 방어구']
+                has_armor=any(key in categories for key in armor_categories)
+                root_keys=['검','도끼','둔기·스태프','창']+(['활·석궁'] if self.state.get('bow_projectiles') is not None else [])+(['방어구'] if has_armor else [])+['닫기']
                 shown(root_keys)
                 category=next(k for k,v in categories.items() if definition in v)
-                family=('도끼' if '도끼' in category else '검') if category!='가죽 방어구' else None
-                family_keys=[k for k in categories if ('도끼' in k)==(family=='도끼') and k!='가죽 방어구']+['장비 목록','닫기']
+                family=('방어구' if category in armor_categories else '활·석궁' if category.endswith((' 활',' 석궁')) else '창' if category.endswith(' 창') else '둔기·스태프' if '둔기' in category or category=='지팡이' else '도끼' if '도끼' in category else '검')
+                family_keys=(armor_categories if family=='방어구' else list(categories))+['장비 목록','닫기']
+                if family=='활·석궁':family_keys[-2:-2]=['화살20개 20G','볼트20개 20G']
                 if family:navigate(family,family_keys)
                 products=[self.original[i]['name'] for i in categories[category]]+['장비 목록','닫기']
                 name=self.original[definition]['name']

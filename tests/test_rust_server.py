@@ -1,4 +1,4 @@
-"""Version 1.5.0: axe purchase/equipment and corpse replay over actual TCP."""
+"""Version 1.25.0: bank runtime identity and previous protocol variants."""
 from contextlib import closing, contextmanager
 import hashlib
 import json
@@ -49,7 +49,7 @@ class TCPComparisonStore(CharacterStore):
         version = db.execute('PRAGMA user_version').fetchone()[0]
         if version < 15:
             return CharacterStore._items(db, owner)
-        if version not in (15, 16, 17):
+        if version not in (15, 16, 17, 18, 19, 20, 21, 22, 23):
             raise ValueError('Unsupported TCP comparison snapshot version')
         return [dict(row) for row in db.execute(
             'SELECT * FROM items WHERE owner_id=? ORDER BY container,slot', (owner,))]
@@ -409,10 +409,10 @@ class RustServerTests(unittest.TestCase):
         cls.addClassCleanup(cls.assets.cleanup)
         original = (SOURCE/'Main.exe').read_bytes()
         cls.runtime = []
-        for level in range(12):
+        for level in range(19):
             raw, _ = build_client(original, native_dialogue=level >= 1,
                 arrival=level >= 2, shop=level >= 3, sell=level >= 4, potions=level >= 5,
-                positions=level >= 6, projectiles=level >= 7, arrows=level >= 8, loot_shop=level >= 9, regional=level >= 10, vitals=level >= 11)
+                positions=level >= 6, projectiles=level >= 7, arrows=level >= 8, loot_shop=level >= 9, regional=level >= 10, vitals=level >= 11, equipment_sale=level >= 12, frontier=level >= 13, infected=level >= 14, casters=level >= 15, pashat=level >= 16, ice=level >= 17, bank=level >= 18)
             path = Path(cls.assets.name)/f'client-{level}.exe'
             path.write_bytes(raw)
             cls.runtime.append(path)
@@ -503,7 +503,14 @@ class RustServerTests(unittest.TestCase):
                 if level>=8: expected['arrows'] = True
                 if level>=9: expected['loot_shop'] = True
                 if level>=10: expected['regional'] = True
-                if level>=11: expected['vitals'] = True
+                if level>=11: expected.update(vitals=True,archery=True,stack_transfers=True,power_armor=True,detect_enemy=True)
+                if level>=12: expected.update(equipment_sale=True,sight=True,mobility=True)
+                if level>=13: expected.update(frontier=True)
+                if level>=14: expected.update(infected=True)
+                if level>=15: expected.update(casters=True)
+                if level>=16: expected.update(pashat=True)
+                if level>=17: expected.update(ice=True)
+                if level>=18: expected.update(bank=True)
                 self.assertEqual(json.loads(result.stdout)['client_features'], expected)
                 if level >= 4:
                     # Do not retain the formerly accepted but Windows-invalid
@@ -943,6 +950,201 @@ class RustServerTests(unittest.TestCase):
             actor = dict(npc=True, creature=target['definition_id'], object_id=target['wire_id'], x=target['x'], y=target['y'])
             self.assertEqual(counter,batch(player,[creature_attack(actor,player)]))
             self.assertEqual(self.store.get(0)['revision'],before)
+
+    def test_leglock_fragmented_lost_reply_reconnect_and_server_restart(self):
+        self.targeted_status_lost_reply(1041,6,16,10)
+
+
+    def test_explosion_fragmented_commit_lost_reply_kill_replay_and_restart(self):
+        from test_explosion import action
+        from arcane.skill_rules import EXPERIENCE
+        self.store.claim_grant(self.character['id'])
+        targets=self.store.ensure_encounters(self.character['id'],'K07')
+        target=next(t for t in targets if t['spawn_key']=='K07/fowl/01')
+        with self.store.connect() as db:
+            db.execute('UPDATE knowledge_progress SET experience=? WHERE knowledge_id=3',(EXPERIENCE[31],))
+            db.execute('UPDATE encounters SET hp=1 WHERE wire_id=?',(target['wire_id'],))
+            db.execute("UPDATE encounters SET hp=0,state='cooldown',respawn_due_epoch_ms=? WHERE wire_id<>?",(int(time.time()*1000)+60000,target['wire_id']))
+        def status():
+            with closing(sqlite3.connect(self.path)) as db:
+                return (db.execute('SELECT mp,experience,kills FROM characters').fetchone(),
+                    db.execute('SELECT experience FROM knowledge_progress WHERE knowledge_id=3').fetchone()[0],
+                    db.execute('SELECT * FROM kill_claims').fetchall(),
+                    db.execute('SELECT * FROM corpses').fetchall())
+        with self.server(level=11):
+            with self.connection() as sock:
+                self.enter(sock);time.sleep(1.05);before=status()
+                request=frame(b'#',action(target['wire_id']))
+                sock.sendall(request[:-3]);self.assertEqual(status(),before)
+                sock.sendall(request[-3:])
+                deadline=time.monotonic()+3
+                while not status()[2]:
+                    self.assertLess(time.monotonic(),deadline);time.sleep(.025)
+                committed=status()
+                self.assertEqual(committed[0][0],before[0][0]-28)
+                self.assertEqual(committed[1],EXPERIENCE[31]+1)
+                self.assertEqual((len(committed[2]),len(committed[3])),(1,1))
+                sock.shutdown(socket.SHUT_WR)
+                while sock.recv(65536):pass
+            with self.connection() as sock:
+                self.enter(sock);self.assertEqual(status(),committed)
+                self.exchange(sock,action(target['wire_id']),READY,READY,fragmented=True)
+                self.assertEqual(status(),committed)
+        with self.server(level=11),self.connection() as sock:
+            self.enter(sock);self.assertEqual(status(),committed)
+            self.exchange(sock,action(target['wire_id']),fragmented=True)
+            self.assertEqual(status(),committed)
+
+    def support_lost_reply_reconnect(self,module,feature,levels):
+        from importlib import import_module
+        specs=import_module(module);action=specs.action;SPECS=specs.SPECS
+        from arcane.skill_rules import EXPERIENCE
+        self.store.claim_grant(self.character['id'])
+        with self.store.connect() as db:
+            for knowledge,level in levels:
+                db.execute('UPDATE knowledge_progress SET experience=? WHERE knowledge_id=?',(EXPERIENCE[level],knowledge))
+        def status():
+            with closing(sqlite3.connect(self.path)) as db:
+                return (db.execute('SELECT mp FROM characters').fetchone()[0],
+                    db.execute("SELECT ability_id,generation,cast_at_epoch_ms,expires_at_epoch_ms FROM ability_effects WHERE state='ACTIVE' ORDER BY ability_id").fetchall(),
+                    db.execute('SELECT knowledge_id,experience FROM knowledge_progress WHERE knowledge_id IN (2,14) ORDER BY knowledge_id').fetchall())
+        with self.server(level=12):
+            self.assertTrue(self.ready['client_features'][feature])
+            self.assertEqual(self.ready['startup']['migration']['to_version'],23)
+            for ability,knowledge,level,cost,gain,duration,effect in SPECS:
+                with self.connection() as sock:
+                    self.enter(sock);self.exchange(sock,chat('heal'));time.sleep(1.05);before=status()
+                    # No receipt consumption: send fragments, discard all reply bytes.
+                    for byte in frame(b'#',action(ability)):sock.sendall(bytes([byte]))
+                    deadline=time.monotonic()+3
+                    while not any(e[0]==ability for e in status()[1]):
+                        self.assertLess(time.monotonic(),deadline);time.sleep(.025)
+                    committed=status()
+                    self.assertEqual(committed[0],before[0]-cost)
+                    self.assertEqual(dict(committed[2])[knowledge],dict(before[2])[knowledge]+gain)
+                    row=next(e for e in committed[1] if e[0]==ability)
+                    self.assertEqual(row[3]-row[2],duration)
+                    sock.shutdown(socket.SHUT_WR)
+                    while sock.recv(65536):pass
+                with self.connection() as sock:
+                    self.enter(sock);self.assertEqual(status(),committed);time.sleep(1.05)
+                    replies=self.exchange(sock,action(ability),READY,READY,fragmented=True)
+                    attach=struct.pack('<IBII',self.character['object_id'],0x1c,ability,self.character['object_id'])
+                    self.assertFalse(any(attach in f for f in replies));self.assertEqual(status(),committed)
+        with self.server(level=12),self.connection() as sock:
+            self.enter(sock);self.assertEqual(status(),committed)
+        # The older runtime leaves these persisted effects intact and rejects new casts.
+        with self.server(level=11),self.connection() as sock:
+            self.assertNotIn(feature,self.ready['client_features'])
+            self.enter(sock);self.exchange(sock,*(action(spec[0]) for spec in SPECS),fragmented=True)
+            self.assertEqual(status(),committed)
+        # Offline expiry uses a valid historical interval, never an impossible duration.
+        with self.store.connect() as db:
+            now=int(time.time()*1000)
+            for ability,knowledge,level,cost,gain,duration,effect in SPECS:
+                db.execute('UPDATE ability_effects SET cast_at_epoch_ms=?,expires_at_epoch_ms=?,last_seen_epoch_ms=? WHERE ability_id=?',
+                    (now-duration-2000,now-2000,now-duration-2000,ability))
+        with self.server(level=12),self.connection() as sock:
+            self.enter(sock);expired=status()
+            self.assertEqual(expired[1],[])
+            self.assertEqual((expired[0],expired[2]),(committed[0],committed[2]))
+
+    def test_sight_native_selection_lost_reply_duplicate_reconnect_and_restart(self):
+        self.support_lost_reply_reconnect("test_daylight","sight",((14,11),))
+
+    def test_mobility_native_selection_lost_reply_duplicate_reconnect_and_restart(self):
+        self.support_lost_reply_reconnect("test_mobility","mobility",((2,6),(14,31)))
+
+    def test_power_armor_self_click_lost_reply_duplicate_restart_and_expiry(self):
+        from test_power_armor import action
+        self.self_buff_lost_reply(1046,41,48,lambda player:action(player))
+
+    def test_detect_enemy_selection_lost_reply_duplicate_restart_and_expiry(self):
+        from test_detect_enemy import action
+        self.self_buff_lost_reply(1044,21,32,lambda player:action())
+
+    def self_buff_lost_reply(self,ability,level,cost,action):
+        from arcane.skill_rules import EXPERIENCE
+        self.store.claim_grant(self.character['id'])
+        with self.store.connect() as db:
+            db.execute('UPDATE knowledge_progress SET experience=? WHERE knowledge_id=3',(EXPERIENCE[level],))
+        def status():
+            with closing(sqlite3.connect(self.path)) as db:
+                return (db.execute('SELECT mp FROM characters').fetchone()[0],
+                    db.execute("SELECT generation,cast_at_epoch_ms,expires_at_epoch_ms FROM ability_effects WHERE ability_id=? AND state='ACTIVE'",(ability,)).fetchall(),
+                    db.execute('SELECT experience FROM knowledge_progress WHERE knowledge_id=3').fetchone()[0])
+        player=self.character['object_id']
+        with self.server(level=11):
+            self.assertTrue(self.ready['client_features']['power_armor'])
+            self.assertTrue(self.ready['client_features']['detect_enemy'])
+            self.assertEqual(self.ready['startup']['migration']['to_version'],21)
+            with self.connection() as sock:
+                self.enter(sock);time.sleep(1.05);mp=status()[0]
+                self.exchange(sock,action(player),fragmented=True)
+                deadline=time.monotonic()+3
+                while not status()[1]:
+                    self.assertLess(time.monotonic(),deadline);time.sleep(.025)
+                committed=status()
+                self.assertEqual(committed[0],mp-cost);self.assertEqual(committed[2],EXPERIENCE[level]+1)
+                sock.shutdown(socket.SHUT_WR)
+                while sock.recv(65536):pass
+            with self.connection() as sock:
+                self.enter(sock);self.assertEqual(status(),committed);time.sleep(1.05)
+                replies=self.exchange(sock,action(player),READY,READY,fragmented=True)
+                attach=struct.pack('<IBII',player,0x1c,ability,player)
+                self.assertFalse(any(attach in f for f in replies));self.assertEqual(status(),committed)
+        with self.server(level=11),self.connection() as sock:
+            self.enter(sock);self.assertEqual(status(),committed)
+            deadline=time.monotonic()+32
+            while status()[1]:
+                self.assertLess(time.monotonic(),deadline,'Self buff survived its deadline')
+                self.exchange(sock,READY);time.sleep(.1)
+            self.assertEqual((status()[0],status()[2]),(mp-cost,EXPERIENCE[level]+1))
+
+    def test_enervation_fragmented_lost_reply_reconnect_and_server_restart(self):
+        self.targeted_status_lost_reply(1043,16,28,14)
+
+    def targeted_status_lost_reply(self,ability,level,cost,limit):
+        from test_enervation import action as targeted_action
+        def action(target):return targeted_action(target,ability=ability)
+        from arcane.skill_rules import EXPERIENCE
+        self.store.claim_grant(self.character['id'])
+        targets=self.store.ensure_encounters(self.character['id'],'K07')
+        target=next(t for t in targets if t['spawn_key']=='K07/fowl/01')
+        with self.store.connect() as db:
+            db.execute('UPDATE knowledge_progress SET experience=? WHERE knowledge_id=3',(EXPERIENCE[level],))
+            db.execute("UPDATE encounters SET hp=0,state='cooldown',respawn_due_epoch_ms=? WHERE wire_id<>?",(int(time.time()*1000)+60000,target['wire_id']))
+        def status():
+            with closing(sqlite3.connect(self.path)) as db:
+                return (db.execute('SELECT mp FROM characters').fetchone()[0],db.execute('SELECT * FROM target_effects').fetchall(),db.execute('SELECT experience FROM knowledge_progress WHERE knowledge_id=3').fetchone()[0])
+        with self.server(level=10):
+            self.assertEqual(self.ready['startup']['migration']['to_version'],19)
+            with self.connection() as sock:
+                self.enter(sock);time.sleep(1.05);mp=status()[0]
+                self.exchange(sock,action(target['wire_id']),fragmented=True)
+                deadline=time.monotonic()+3
+                while not status()[1]:
+                    self.assertLess(time.monotonic(),deadline,'target status did not commit')
+                    time.sleep(.025)
+                committed=status();self.assertEqual(committed[0],mp-cost);self.assertEqual(committed[2],EXPERIENCE[level]+1)
+                # Discard the entire committed response, then reconnect.
+                sock.shutdown(socket.SHUT_WR)
+                while sock.recv(65536):pass
+            with self.connection() as sock:
+                self.enter(sock);self.assertEqual(status()[0],mp-cost)
+                self.assertEqual(status()[1][0][:-1],committed[1][0][:-1])
+                time.sleep(1.05)
+                replies=self.exchange(sock,action(target['wire_id']),READY,READY,fragmented=True)
+                attach=struct.pack('<IBII',target['wire_id'],0x1c,ability,self.character['object_id'])
+                self.assertFalse(any(attach in f for f in replies));self.assertEqual(status()[0],mp-cost)
+        with self.server(level=10),self.connection() as sock:
+            self.enter(sock);self.assertEqual(status()[0],mp-cost)
+            self.assertEqual(status()[2],EXPERIENCE[level]+1)
+            deadline=time.monotonic()+limit
+            while status()[1]:
+                self.assertLess(time.monotonic(),deadline,'status survived original deadline')
+                self.exchange(sock,READY);time.sleep(.05)
+            self.assertEqual(status()[0],mp-cost)
 
     def test_native_fireball_launch_and_impact_over_idle_tcp(self):
         from test_fireball import action
@@ -1404,6 +1606,75 @@ class RustServerTests(unittest.TestCase):
                 self.assertEqual(dict(db.execute("SELECT npc_key,wire_id FROM npc_instances WHERE map IN ('I09','M07')")),identities)
                 self.assertEqual(db.execute('SELECT map,x,y FROM characters WHERE id=1').fetchone(),('I09',5360,7120))
 
+    def test_equipment_native_sale_cancel_lost_reply_reconnect_and_restart(self):
+        from test_equipment_sale import EquipmentHarness
+        from native_codec import OBJ
+        for definition,price,key,sale in ((59,75,'스틸레토우 구입 (75골드)',30),
+                                         (91,4000,'플레이트 메일4000G 구입',1000)):
+            with self.subTest(definition=definition):
+                self.setUp()
+                self.store.claim_grant(self.character['id'])
+                with self.store.connect() as db:
+                    db.execute("UPDATE characters SET gold=5000,map='M07',x=6323,y=6935")
+                def saved():
+                    with closing(sqlite3.connect(self.path)) as db:
+                        return (db.execute('SELECT gold FROM characters').fetchone()[0],
+                            db.execute('SELECT wire_id,quantity,container,slot FROM items WHERE definition_id=?',(definition,)).fetchall(),
+                            db.execute('SELECT verb,definition_id,unit_price FROM trade_receipts ORDER BY rowid').fetchall())
+                @contextmanager
+                def connected():
+                    with socket.create_connection(self.address,timeout=3) as sock:
+                        session=struct.unpack_from('<I',receive(sock),6)[0]
+                        sock.sendall(LOGIN);receive(sock)
+                        yield sock,session
+                with self.server(level=12):
+                    self.assertTrue(self.ready['client_features']['equipment_sale'])
+                    with connected() as (sock,_):
+                        self.enter(sock)
+                        with self.store.connect() as db:
+                            npc=db.execute("SELECT wire_id FROM npc_instances WHERE npc_key='M07/yahya'").fetchone()[0]
+                        self.exchange(sock,target_action(2,npc,6323,6935))
+                        body=self.exchange(sock,body_request(key))
+                        purchase=intent_request(token_from_body(b''.join(body)))
+                        self.exchange(sock,purchase,purchase,fragmented=True)
+                        self.assertEqual(saved()[0],5000-price)
+                    item_id=saved()[1][0][0]
+                    with connected() as (sock,session):
+                        entry=self.enter(sock)
+                        h=EquipmentHarness(definition,item_id,session)
+                        h.identity(self.character['object_id'],npc)
+                        h.c.call(0x4c2b00,0x58dd1c,[OBJ])
+                        self.native_saved_player(h,entry)
+                        self.assertEqual(h.c.get(h.item+0x48),item_id)
+                        self.assertEqual(bytes(h.c.uc.mem_read(h.item+0x9e,1)),b'\xff')
+                        for wire in entry:
+                            if wire[5:9]==b'SHOP':h.feed(wire)
+                        for cancelled in (True,False):
+                            opening=self.exchange(sock,target_action(2,npc,6323,6935))
+                            self.assertTrue(any('장비 판매'.encode('cp949') in w for w in opening))
+                            self.exchange(sock,body_request('장비 판매'));h.open_sale()
+                            for wire in self.exchange(sock,h.requests[-1],fragmented=True):h.feed(wire)
+                            h.select()
+                            if cancelled:h.c.call(0x4287f0,h.ui)
+                            else:h.confirm()
+                            request=h.requests[-1]
+                            if cancelled:
+                                before=saved();reply=self.exchange(sock,request,request,fragmented=True)
+                                for wire in reply[:3]:h.feed(wire)
+                                self.assertEqual(h.phase(),0);self.assertEqual(saved(),before)
+                                self.exchange(sock,struct.pack('<I',0x383))
+                            else:
+                                sock.sendall(frame(b'#',request));sock.shutdown(socket.SHUT_WR)
+                                while sock.recv(65536):pass
+                    expected=(5000-price+sale,[],[('buy',definition,price),('sell',definition,sale)])
+                    self.assertEqual(saved(),expected)
+                    with connected() as (sock,_):
+                        self.enter(sock);self.exchange(sock,request,request,purchase,fragmented=True)
+                        self.assertEqual(saved(),expected)
+                with self.server(level=12),connected() as (sock,_):
+                    self.enter(sock);self.exchange(sock,request,fragmented=True)
+                    self.assertEqual(saved(),expected)
+
     def test_stiletto_native_purchase_lost_reply_equip_and_server_restart(self):
         self.exercise_sword_tcp(59,75,"스틸레토우 구입 (75골드)",100)
 
@@ -1422,7 +1693,171 @@ class RustServerTests(unittest.TestCase):
         from arcane.skill_rules import EXPERIENCE
         self.exercise_sword_tcp(11,844,'도끼844G 구입',EXPERIENCE[55],54,6,knowledge=4)
 
-    def exercise_sword_tcp(self,definition,price,key,xp,strength=None,race=None,knowledge=18):
+    def test_hammer_native_purchase_lost_reply_equip_and_server_restart(self):
+        self.exercise_sword_tcp(18,90,'둔기90G 구입',100,15,1,knowledge=5)
+
+    def test_breaker_native_purchase_lost_reply_equip_and_server_restart(self):
+        from arcane.skill_rules import EXPERIENCE
+        self.exercise_sword_tcp(16,1103,'둔기1103G 구입',EXPERIENCE[61],63,1,knowledge=5)
+
+    def test_staff_native_purchase_lost_reply_equip_and_server_restart(self):
+        self.exercise_sword_tcp(23,300,'둔기300G 구입',100,15,1,knowledge=5)
+
+    def test_spear_native_purchase_lost_reply_equip_and_server_restart(self):
+        self.exercise_sword_tcp(44,182,'창182G 구입',100,15,7,knowledge=15)
+
+    def test_halberd_native_purchase_lost_reply_equip_and_server_restart(self):
+        from arcane.skill_rules import EXPERIENCE
+        self.exercise_sword_tcp(43,1098,'창1098G 구입',EXPERIENCE[61],56,7,knowledge=15)
+
+    def test_studded_armor_purchase_lost_reply_equip_and_server_restart(self):
+        self.exercise_sword_tcp(87,380,'스튜드상의380G 구입',100,30,slot=4,runtime_level=10)
+
+    def test_chain_mail_purchase_lost_reply_equip_and_server_restart(self):
+        self.exercise_sword_tcp(88,1328,'체인 메일1328G 구입',100,46,slot=4,runtime_level=10)
+
+    def test_chain_helm_purchase_lost_reply_equip_and_server_restart(self):
+        self.exercise_sword_tcp(82,120,'체인 헬름120G 구입',100,32,slot=15,runtime_level=10)
+
+    def test_chain_leggings_purchase_boots_removal_and_server_restart(self):
+        self.exercise_sword_tcp(94,516,'체인 레깅516G 구입',100,40,slot=3,runtime_level=10)
+
+
+    def test_heavy_armor_native_purchase_equip_lost_reply_and_restart(self):
+        from test_leather_armor import HEAVY
+        for definition in (83,89,95,101,84,90,96,102,85,91,97,103):
+            with self.subTest(definition=definition):
+                # A fresh disposable store for each item: one product per transaction.
+                self.setUp()
+                name,strength,slot,price=HEAVY[definition]
+                label='플레이트장갑' if definition==103 else name
+                self.exercise_sword_tcp(definition,price,f'{label}{price}G 구입',100,strength,slot=slot,runtime_level=11)
+
+    def test_partial_stack_disconnect_lost_reply_replay_and_restart(self):
+        self.store.claim_grant(self.character['id'])
+        player=self.character['object_id']
+        def saved():
+            with closing(sqlite3.connect(self.path)) as db:
+                return db.execute('SELECT wire_id,quantity,container,slot FROM items WHERE definition_id=191 ORDER BY wire_id').fetchall()
+        def original():
+            return next(i for i in self.store.get(0)['items'] if i['definition_id']==191 and i['container']==0)
+        def pick(sock):
+            item=original()
+            replies=self.exchange(sock,pickup(item,player,2),fragmented=True)
+            marker=struct.pack('<IB',player,0x20)
+            joined=b''.join(replies)
+            pos=joined.find(marker);self.assertGreaterEqual(pos,0)
+            old,fresh,definition,count,owner=struct.unpack_from('<5I',joined,pos+5)
+            self.assertEqual((old,definition,count,owner),(item['wire_id'],191,2,player))
+            self.assertNotEqual(old,fresh)
+            return item,dict(item,wire_id=fresh,quantity=2)
+        def eof(sock):
+            sock.shutdown(socket.SHUT_WR)
+            while sock.recv(65536):pass
+        with self.server(level=11):
+            self.assertTrue(self.ready['client_features']['stack_transfers'])
+            before=saved()
+            with self.connection() as sock:
+                self.enter(sock);source,cancelled=pick(sock)
+                replies=self.exchange(sock,struct.pack('<IBI',0x229,0,source['wire_id']),fragmented=True)
+                self.assertIn(struct.pack('<IBI',player,0x22,cancelled['wire_id']),b''.join(replies))
+                self.assertEqual(saved(),before)
+                _,abandoned=pick(sock);eof(sock)
+            self.assertEqual(saved(),before)
+            with self.connection() as sock:
+                self.enter(sock);source,held=pick(sock)
+                self.assertNotEqual(held['wire_id'],abandoned['wire_id'])
+                placement=place(held,2,20,0,source['wire_id'],0)
+                sock.sendall(frame(b'#',placement));eof(sock)
+            committed=saved()
+            self.assertEqual(sorted(committed),sorted([(source['wire_id'],3,0,source['slot']),(held['wire_id'],2,2,20)]))
+            with self.connection() as sock:
+                self.enter(sock);self.exchange(sock,placement,placement,fragmented=True)
+                self.assertEqual(saved(),committed)
+        with self.server(level=11),self.connection() as sock:
+            self.enter(sock);self.assertEqual(saved(),committed)
+
+    def test_short_bow_purchase_lost_reply_equip_and_server_restart(self):
+        self.exercise_sword_tcp(30,75,'활75G 구입',100,10,knowledge=6,runtime_level=11)
+
+    def test_crossbow_purchase_lost_reply_equip_and_server_restart(self):
+        self.exercise_sword_tcp(32,120,'활120G 구입',100,15,knowledge=6,runtime_level=11)
+
+    def test_ammunition_purchase_lost_reply_refill_and_reconnect(self):
+        self.store.claim_grant(self.character['id'])
+        with self.store.connect() as db:
+            db.execute("UPDATE characters SET gold=100,map='M07',x=6323,y=6935")
+        def saved():
+            with closing(sqlite3.connect(self.path)) as db:
+                return (db.execute('SELECT gold FROM characters').fetchone()[0],
+                        db.execute('SELECT wire_id,quantity FROM items WHERE definition_id=70').fetchall(),
+                        db.execute('SELECT count(*) FROM trade_receipts').fetchone()[0])
+        with self.server(level=11):
+            self.assertTrue(self.ready['client_features']['archery'])
+            for count in (1,2):
+                with self.connection() as sock:
+                    self.enter(sock)
+                    with self.store.connect() as db:
+                        npc=db.execute("SELECT wire_id FROM npc_instances WHERE npc_key='M07/yahya'").fetchone()[0]
+                    self.exchange(sock,target_action(2,npc,6323,6935))
+                    wire=intent_request(token_from_body(b''.join(self.exchange(sock,body_request('화살20개 20G')))))
+                    sock.sendall(frame(b'#',wire));sock.shutdown(socket.SHUT_WR)
+                    while sock.recv(65536):pass
+                committed=saved()
+                self.assertEqual((committed[0],committed[1][0][1],committed[2]),(100-count*20,count*20,count))
+                with self.connection() as sock:
+                    self.enter(sock);self.exchange(sock,wire,wire,fragmented=True)
+                    self.assertEqual(saved(),committed)
+        with self.server(level=11),self.connection() as sock:
+            self.enter(sock);self.assertEqual(saved(),committed)
+
+    def test_player_bow_fragmented_launch_hit_and_disconnect_no_replay(self):
+        from test_archery import controls
+        self.store.claim_grant(self.character['id'])
+        targets=self.store.ensure_encounters(self.character['id'],'K07')
+        target=next(t for t in targets if t['spawn_key']=='K07/fowl/01')
+        with self.server(level=11):pass # Migrate the disposable fixture before adding modern items.
+        with self.store.connect() as db:
+            db.execute('UPDATE characters SET x=4208,y=3696,z=0,battle_mode=1')
+            db.execute('UPDATE encounters SET x=4240,y=3696,z=0 WHERE wire_id=?',(target['wire_id'],))
+            db.execute("UPDATE encounters SET hp=0,state='cooldown',respawn_due_epoch_ms=? WHERE wire_id<>?",(int(time.time()*1000)+60000,target['wire_id']))
+            db.execute("INSERT INTO items VALUES(140000080,1,30,1,1,16,255,'local_yahya_bow30_v1')")
+            db.execute("INSERT INTO items VALUES(140000081,1,70,2,0,2,255,'local_yahya_arrow_v1')")
+            db.execute('UPDATE knowledge_progress SET experience=160 WHERE knowledge_id=6')
+        @contextmanager
+        def connected():
+            with socket.create_connection(self.address,timeout=3) as sock:
+                receive(sock);sock.sendall(LOGIN);raw=receive(sock)
+                self.assertEqual(raw[:1],b'#')
+                self.assertEqual(struct.unpack_from('<IH',raw,5),(0x1201,5))
+                yield sock
+        def saved():
+            with closing(sqlite3.connect(self.path)) as db:
+                return (db.execute('SELECT quantity FROM items WHERE wire_id=140000081').fetchone(),
+                        db.execute('SELECT hp FROM encounters WHERE wire_id=?',(target['wire_id'],)).fetchone()[0],
+                        db.execute('SELECT experience FROM knowledge_progress WHERE knowledge_id=6').fetchone()[0])
+        with self.server(level=11):
+            with connected() as sock:
+                self.enter(sock);time.sleep(1.05)
+                action=target_action(1,target['wire_id'],4208,3696)
+                replies=self.exchange(sock,action,action,fragmented=True)
+                observed=controls([f.hex() for f in replies])
+                deadline=time.monotonic()+4
+                while not any(r[2]==3 for r in observed):
+                    self.assertLess(time.monotonic(),deadline,'bow impact did not retire')
+                    observed.extend(controls([receive(sock).hex()]))
+                self.assertEqual([r[2] for r in observed],[1,3])
+                committed=saved();self.assertEqual(committed[0],(1,))
+                self.assertLess(committed[1],40);self.assertEqual(committed[2],170)
+                sock.shutdown(socket.SHUT_WR)
+                while sock.recv(65536):pass
+            with connected() as sock:
+                self.enter(sock);time.sleep(.7);self.exchange(sock,READY,READY)
+                self.assertEqual(saved(),committed)
+        with self.server(level=11),connected() as sock:
+            self.enter(sock);self.assertEqual(saved(),committed)
+
+    def exercise_sword_tcp(self,definition,price,key,xp,strength=None,race=None,knowledge=18,slot=16,runtime_level=9):
         self.store.claim_grant(self.character['id'])
         wallet=max(500,price+100)
         with self.store.connect() as db:
@@ -1447,7 +1882,7 @@ class RustServerTests(unittest.TestCase):
                 return (db.execute('SELECT gold FROM characters').fetchone()[0],
                         db.execute('SELECT wire_id,quantity,container,slot FROM items WHERE definition_id=?',(definition,)).fetchall(),
                         db.execute('SELECT npc_key,definition_id,unit_price,gold_delta FROM trade_receipts').fetchall())
-        with self.server(level=9):
+        with self.server(level=runtime_level):
             with connected() as sock:
                 self.enter(sock)
                 with closing(sqlite3.connect(self.path)) as db:
@@ -1466,11 +1901,20 @@ class RustServerTests(unittest.TestCase):
             with connected() as sock:
                 self.enter(sock);before=saved()
                 self.exchange(sock,request,request,fragmented=True);self.assertEqual(saved(),before)
-                self.exchange(sock,pickup(item,self.character['object_id']),place(item,1,16,1),fragmented=True)
-                self.assertEqual(saved()[1],[(item['wire_id'],1,1,16)])
-        with self.server(level=9), connected() as sock:
+                if slot==3:
+                    with closing(sqlite3.connect(self.path)) as db:
+                        boot_id=db.execute('SELECT wire_id FROM items WHERE definition_id=108').fetchone()[0]
+                    boots=dict(wire_id=boot_id,definition_id=108,quantity=1)
+                    # Original equipped-item drags use source3/operation1;
+                    # source1 describes a bag drag and must be rejected here.
+                    self.exchange(sock,pickup(boots,self.character['object_id']),place(boots,0,41,3,operation=1),fragmented=True)
+                    with closing(sqlite3.connect(self.path)) as db:
+                        self.assertEqual(db.execute('SELECT container FROM items WHERE wire_id=?',(boot_id,)).fetchone(),(0,))
+                self.exchange(sock,pickup(item,self.character['object_id']),place(item,1,slot,1),fragmented=True)
+                self.assertEqual(saved()[1],[(item['wire_id'],1,1,slot)])
+        with self.server(level=runtime_level), connected() as sock:
             self.enter(sock);before=saved()
-            self.assertEqual(before,(wallet-price,[(item['wire_id'],1,1,16)],[('M07/yahya',definition,price,-price)]))
+            self.assertEqual(before,(wallet-price,[(item['wire_id'],1,1,slot)],[('M07/yahya',definition,price,-price)]))
             self.exchange(sock,request,fragmented=True);self.assertEqual(saved(),before)
             with closing(sqlite3.connect(self.path)) as db:
                 self.assertEqual(db.execute("SELECT wire_id FROM npc_instances WHERE npc_key='M07/yahya'").fetchone()[0],npc)
@@ -1563,3 +2007,4 @@ class RustServerTests(unittest.TestCase):
             with self.connection() as sock: self.enter(sock)
         self.assertNotEqual(self.path.read_bytes(),original)
         self.assertEqual(self.store.get(0)['name'],'연결검사')
+

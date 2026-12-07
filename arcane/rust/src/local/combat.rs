@@ -24,13 +24,14 @@ fn distance(c: &Character, row: &Encounter) -> i64 {
     let dy = i64::from(c.y) - i64::from(row.y);
     dx * dx + dy * dy
 }
-fn native_resource(value: u16) -> Result<i16> {
+pub(super) fn native_resource(value: u16) -> Result<i16> {
     value
         .try_into()
         .map_err(|_| Error("resource outside native update"))
 }
 impl LocalWorld<'_> {
     pub(super) fn install_population(&mut self, population: Population, clock: Clock) {
+        self.bind_tactics(&population.tactics, clock);
         self.cooldowns = population
             .encounters
             .iter()
@@ -56,6 +57,7 @@ impl LocalWorld<'_> {
         self.cancel_casts();
         self.projectiles.clear();
         self.arrows.clear();
+        self.bow_flights.clear();
         self.open_corpse_id = None;
         self.monsters = population
             .encounters
@@ -67,6 +69,13 @@ impl LocalWorld<'_> {
     }
     pub fn attack(&mut self, target_id: Option<u32>, clock: Clock) -> Result<Frames> {
         clock.validate()?;
+        if self.equipped_bow().is_some() {
+            // Repeated click must not keep cancelling an unpaid bow windup.
+            self.windup = None;
+            self.medical_windup = None;
+            self.buff_windup = None;
+            return self.begin_bow(target_id, clock);
+        }
         self.cancel_casts();
         if self.native.is_some() {
             let mut out = vec![];
@@ -113,6 +122,8 @@ impl LocalWorld<'_> {
         let Some(target) = target.cloned() else {
             out.push(self.say(if self.character.actor.map == "OLD" {
                 "가까운 살아 있는 상대가 없습니다. 스켈레톤은 30초 뒤 재생성되며 아케론 처치는 유지됩니다."
+            } else if store::combat::frontier_map(&self.character.actor.map) {
+                "가까운 살아 있는 상대가 없습니다. 오크와 고블린은 30초 뒤 다시 나타납니다."
             } else { "가까운 훈련 상대가 없습니다. 쓰러진 상대는 8초 뒤 나타납니다." })?);
             return Ok(out);
         };
@@ -136,7 +147,10 @@ impl LocalWorld<'_> {
         preview.hp = (c.maximum_hp() / 2).max(1);
         world::map_change(&preview, 0)?;
         world::spawn(&preview, false)?;
-        let result = if self.monster_active() {
+        let result = if self.martial_growth {
+            self.store.resolve_attack_progress(c.actor.id, c.revision, &target,
+                clock.epoch_ms, self.monster_active())
+        } else if self.monster_active() {
             self.store
                 .resolve_attack_at(c.actor.id, c.revision, &target, clock.epoch_ms)
         } else {
@@ -157,6 +171,8 @@ impl LocalWorld<'_> {
                         | "stiletto requirements not met"
                         | "sword requirements not met"
                         | "axe requirements not met"
+                        | "blunt requirements not met"
+                        | "spear requirements not met"
                 ) =>
             {
                 out.push(self.say("현재 힘이나 무기 숙련도가 사용 조건보다 낮습니다. 무기를 해제하거나 보조 효과를 다시 사용하세요.")?);
@@ -174,6 +190,7 @@ impl LocalWorld<'_> {
         clock: Clock,
         mut out: Frames,
     ) -> Result<Frames> {
+        let old_mp = self.character.actor.mp;
         let old_xp = self
             .character
             .actor
@@ -217,6 +234,7 @@ impl LocalWorld<'_> {
                 }
             }
         }
+        self.tick_tactics(clock, &mut out)?;
         if collapsed {
             self.rescue(clock, &mut out)?;
             return Ok(out);
@@ -278,20 +296,23 @@ impl LocalWorld<'_> {
             .actor
             .knowledge_xp
             .ok_or(Error("missing knowledge"))?;
-        if xp[18] != old_xp[18] {
-            events.push(world::sword_experience(player, xp[18]));
+        let mut grew = false;
+        for (knowledge, (&current, &previous)) in xp.iter().zip(old_xp.iter()).enumerate() {
+            if current != previous {
+                events.push(world::experience(player, knowledge as u8, current));
+                grew = true;
+            }
         }
-        if xp[4] != old_xp[4] {
-            events.push(world::experience(player, 4, xp[4]));
-        }
-        if xp[3] != old_xp[3] {
-            events.push(world::atshu_experience(player, xp[3]));
-        }
-        if xp[18] != old_xp[18] || xp[3] != old_xp[3] || xp[4] != old_xp[4] {
+        if grew {
             events.extend([
                 world::health(player, native_resource(self.character.actor.hp)?),
                 world::mana(player, native_resource(self.character.actor.mp)?),
             ]);
+        } else if self.character.actor.mp != old_mp {
+            events.push(world::mana(
+                player,
+                native_resource(self.character.actor.mp)?,
+            ));
         }
         out.push(world::batch(player, &events, false)?);
         if let Some(result) = result {
@@ -329,6 +350,7 @@ impl LocalWorld<'_> {
                 encounters,
                 npcs,
                 corpses,
+                tactics: self.load_tactics("K07", clock)?,
             },
             clock,
         );
@@ -393,10 +415,13 @@ impl LocalWorld<'_> {
             return Ok(out);
         }
         self.tick_arrows(clock, &mut out)?;
+        self.tick_monster_spells(clock,&mut out)?;
+        self.tick_bows(clock, &mut out)?;
         if self.pending.is_some() || !self.ready {
             return Ok(out);
         }
         self.tick_medicine(clock, &mut out)?;
+        self.tick_buffs(clock, &mut out)?;
         let player = self.character.actor.object_id;
         let due: Vec<_> = self
             .counter_attacks
@@ -455,25 +480,37 @@ impl LocalWorld<'_> {
             .native
             .as_ref()
             .is_some_and(|c| c.state == dialogue::State::Open)
-            && !self.holding_equipment()
+            && self.held_item.is_none()
+            && self.interaction.is_none()
+            && !self.shop_active()
+            && self.windup.is_none()
+            && self.medical_windup.is_none()
+            && self.buff_windup.is_none()
+            && self.bow_windup.is_none()
+            && self.character.actor.hp > 0
             && clock.monotonic - self.last_heal >= 10.0
             && clock.monotonic - self.last_hit >= 10.0
         {
-            let maximum = self.character.maximum_hp();
-            if self.character.actor.hp < maximum {
-                let mut candidate = update(&self.character);
-                candidate.hp = maximum.min(candidate.hp + 5);
-                let updated = self.store.save(&candidate)?;
+            let (hp, mp) = (self.character.actor.hp, self.character.actor.mp);
+            let pp_low = match &self.character.actor.nutrition {
+                Some(n) => n.pp < self.character.maximum_pp()?,
+                None => false,
+            };
+            if hp < self.character.maximum_hp()
+                || (mp < self.character.max_mp && self.character.natural_mp_recovery() > 0)
+                || (pp_low && self.character.natural_pp_recovery()? > 0)
+            {
+                let updated = self.store.recover_resources(self.character.actor.id, self.character.revision)?;
                 self.publish(updated, clock, &mut out)?;
                 self.last_heal = clock.monotonic;
-                out.push(world::batch(
-                    player,
-                    &[world::health(
-                        player,
-                        native_resource(self.character.actor.hp)?,
-                    )],
-                    false,
-                )?);
+                let mut events = Vec::new();
+                if hp != self.character.actor.hp {
+                    events.push(world::health(player, native_resource(self.character.actor.hp)?));
+                }
+                if mp != self.character.actor.mp {
+                    events.push(world::mana(player, native_resource(self.character.actor.mp)?));
+                }
+                if !events.is_empty() { out.push(world::batch(player, &events, false)?); }
             } else {
                 self.last_heal = clock.monotonic;
             }

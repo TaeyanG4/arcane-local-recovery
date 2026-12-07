@@ -325,24 +325,37 @@ impl Store {
         &self,
         request: &BuyRequest,
     ) -> Result<(SavedCharacter, Option<Purchase>, bool)> {
-        self.buy_supply(request, false)
+        self.buy_supply(request, 0)
+    }
+    pub fn buy_potion_stacks(&self, request: &BuyRequest)
+        -> Result<(SavedCharacter, Option<Purchase>, bool)> {
+        self.buy_supply(request, 3)
     }
     pub fn buy_food_medicine(
         &self,
         request: &BuyRequest,
     ) -> Result<(SavedCharacter, Option<Purchase>, bool)> {
-        self.buy_supply(request, true)
+        self.buy_supply(request, 1)
+    }
+    pub fn buy_return_orb(&self,request:&BuyRequest)->Result<(SavedCharacter,Option<Purchase>,bool)> {
+        self.buy_supply(request,2)
     }
     fn buy_supply(
         &self,
         request: &BuyRequest,
-        food_medicine: bool,
+        supply_kind: u8,
     ) -> Result<(SavedCharacter, Option<Purchase>, bool)> {
         let r = request;
+        let food_medicine=supply_kind==1;
+        let return_orb=supply_kind==2;
+        let extra_potion_stacks=supply_kind==3;
+        let limit=if return_orb {20} else {5};
         if !valid_request(&r.request_key)
-            || !(1..=5).contains(&r.quantity)
-            || if food_medicine {
-                r.definition_id != rules::FOOD_MEDICINE
+            || !(1..=limit).contains(&r.quantity)
+            || if return_orb {
+                rules::return_orb(r.definition_id).is_none()
+            } else if food_medicine {
+                rules::medicine_price(r.definition_id).is_err()
             } else {
                 !rules::is_potion(r.definition_id)
             }
@@ -355,6 +368,7 @@ impl Store {
         if food_medicine && !nutrition::enabled(&tx)? {
             return Err(Error("food requires schema12"));
         }
+        if food_medicine && r.definition_id!=174 && !ailments::enabled(&tx)? {return Err(Error("ailments require schema25"));}
         // A committed receipt precedes revision/distance checks: a lost response
         // must never debit again, even after reconnecting or moving elsewhere.
         if prior_receipt(&tx, r.owner, &r.request_key)? {
@@ -362,11 +376,11 @@ impl Store {
         }
         let c = check_revision(&tx, r.owner, r.revision)?;
         check_npc(&tx, &c, &r.npc_key, r.npc_wire_id)?;
-        if food_medicine && (c.actor.battle_mode != 0 || c.actor.hp == 0) {
+        if (food_medicine || return_orb || rules::higher_potion(r.definition_id).is_some()) && (c.actor.battle_mode != 0 || c.actor.hp == 0) {
             return Err(Error("medicine purchase requires peace mode"));
         }
-        let price = if food_medicine {
-            rules::FOOD_MEDICINE_PRICE
+        let price = if return_orb {300} else if food_medicine {
+            rules::medicine_price(r.definition_id)?
         } else {
             rules::potion_price(r.definition_id)?
         };
@@ -383,12 +397,9 @@ impl Store {
             .filter(|i| i.definition_id == r.definition_id && matches!(i.container, 0 | 2))
             .collect();
         stacks.sort_by_key(|i| (i.container, i.slot, i.wire_id));
-        let (effect, id) = if !stacks.is_empty() {
-            let partial = stacks
-                .into_iter()
-                .find(|i| i.quantity < 5)
-                .ok_or(Error("potion stacks already full"))?;
-            if r.target_wire_id != Some(partial.wire_id) || r.quantity > 5 - partial.quantity {
+        let partial = stacks.iter().find(|i| i.quantity < limit);
+        let (effect, id) = if let Some(partial) = partial {
+            if r.target_wire_id != Some(partial.wire_id) || r.quantity > limit - partial.quantity {
                 return Err(Error("potion quote expired"));
             }
             tx.execute(
@@ -404,6 +415,11 @@ impl Store {
                 partial.wire_id,
             )
         } else {
+            // Modern potion trading may start another bounded stack. The
+            // legacy potion, medicine and orb contracts retain their policy.
+            if !stacks.is_empty() && !extra_potion_stacks {
+                return Err(Error("potion stacks already full"));
+            }
             if r.target_wire_id.is_some() {
                 return Err(Error("potion quote expired"));
             }
@@ -459,11 +475,23 @@ impl Store {
         {
             return Err(Error("sale item changed"));
         }
+        let equipment_sale =
+            r.npc_key == "M07/yahya" && crate::equipment::sale_price(item.definition_id).is_some();
+        if equipment_sale && (c.actor.battle_mode != 0 || c.actor.hp == 0) {
+            return Err(Error("native sale selection changed"));
+        }
+        if equipment_sale && (r.native_slot.is_none() || item.color != 255 || item.quantity != 1) {
+            return Err(Error("native sale selection changed"));
+        }
         if let Some(slot) = r.native_slot {
-            if !matches!(
-                (r.npc_key.as_str(), item.definition_id),
-                ("K07/food", 135) | ("K07/general_store", 2031 | 2033 | 2054)
-            ) || (item.container, item.slot, item.quantity, item.color) != (0, slot, 1, 0)
+            let allowed = equipment_sale
+                || matches!(
+                    (r.npc_key.as_str(), item.definition_id),
+                    ("K07/food", 135) | ("K07/general_store", 2030 | 2031 | 2033 | 2035 | 2037 | 2054 | 2059 | 2061)
+                );
+            if !allowed
+                || (item.container, item.slot, item.quantity, item.color)
+                    != (0, slot, 1, if equipment_sale { 255 } else { 0 })
             {
                 return Err(Error("native sale selection changed"));
             }
@@ -474,6 +502,15 @@ impl Store {
             ("K07/general_store", 2031, 1) if item.color == 0 => 7,
             ("K07/general_store", 2033, 1) if item.color == 0 => 13,
             ("K07/general_store", 2054, 1) if item.color == 0 => 25,
+            ("K07/general_store", 2030, 1) if item.color == 0 => 5,
+            ("K07/general_store", 2059, 1) if item.color == 0 => 17,
+            ("K07/general_store", 2037, 1) if item.color == 0 => 15,
+            ("K07/general_store", 2035, 1) if item.color == 0 => 18,
+            ("K07/general_store", 2061, 1) if item.color == 0 => 15,
+            ("M07/yahya", definition, 1) if equipment_sale => {
+                crate::equipment::sale_price(definition)
+                    .ok_or(Error("merchant does not buy this item"))?
+            }
             _ => return Err(Error("merchant does not buy this item")),
         };
         let proceeds = unit * u32::from(item.quantity);

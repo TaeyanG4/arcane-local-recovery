@@ -1,4 +1,4 @@
-"""Version 1.1.0: original arrival ABI and every supported runtime layout."""
+"""Version 1.2.0: original arrival ABI and every supported runtime layout."""
 
 import contextlib
 import io
@@ -45,7 +45,14 @@ class ArrivalCodec(probe_native_path.SkillCodec):
     def __init__(self):
         super().__init__()
         runtime = (ROOT/'runtime/ArcaneLocal.exe').read_bytes()
-        verify_arrival_patch(runtime, require_fingerprint=True)
+        # Newer overlays preserve arrival code and validate the whole old
+        # image through their strict reverse chain. Do not accept length alone.
+        from arcane.client_frontier_patch import PASHAT_SHA256,verify_pashat_patch
+        import hashlib
+        if hashlib.sha256(runtime).hexdigest()==PASHAT_SHA256:
+            verify_pashat_patch(runtime)
+        else:
+            verify_arrival_patch(runtime, require_fingerprint=True)
         image = pefile.PE(data=runtime).get_memory_mapped_image()
         self.uc.mem_map(CODE_VA, 2*SECTION_SIZE)
         self.uc.mem_write(CODE_VA, image[CODE_RVA:CODE_RVA+2*SECTION_SIZE])

@@ -7,22 +7,37 @@ pub(super) struct Flight {
     source: u32,
     generation: i64,
     map: String,
-    aim: [u16; 3],
+    travel: Travel,
+}
+pub(super) struct Travel {
+    pub aim: [u16; 3],
     point: [f64; 2],
     last: f64,
     progress: f64,
     started: bool,
     expires: f64,
+    speed: Option<f64>,
 }
 #[derive(Debug, PartialEq)]
-enum Step {
+pub(super) enum Step {
     Flying,
     Arrived,
     Blocked,
     Expired,
 }
-impl Flight {
-    fn advance(&mut self, now: f64, clear: impl Fn([u16; 2], [u16; 2]) -> bool) -> Step {
+impl Travel {
+    pub fn new(source: [u16; 3], aim: [u16; 3], now: f64, player: bool) -> Self {
+        Self {
+            aim,
+            point: [source[0].into(), source[1].into()],
+            last: now,
+            progress: 0.0,
+            started: player,
+            expires: now + 6.0,
+            speed: player.then_some(5.0),
+        }
+    }
+    pub fn advance(&mut self, now: f64, clear: impl Fn([u16; 2], [u16; 2]) -> bool) -> Step {
         if now >= self.expires {
             return Step::Expired;
         }
@@ -38,13 +53,19 @@ impl Flight {
             let dx = f64::from(self.aim[0]) - self.point[0];
             let dy = f64::from(self.aim[1]) - self.point[1];
             let length = dx.hypot(dy);
-            let arrived = length <= 25.0 + 1e-9;
+            let speed = if let Some(v) = &mut self.speed {
+                *v = (*v + 5.0).min(25.0);
+                *v
+            } else {
+                25.0
+            };
+            let arrived = length <= speed + 1e-9;
             let to = if arrived {
                 [self.aim[0].into(), self.aim[1].into()]
             } else {
                 [
-                    self.point[0] + dx / length * 25.0,
-                    self.point[1] + dy / length * 25.0,
+                    self.point[0] + dx / length * speed,
+                    self.point[1] + dy / length * speed,
                 ]
             };
             if !clear(
@@ -100,12 +121,12 @@ impl LocalWorld<'_> {
             source: row.wire_id,
             generation: row.generation,
             map: row.map.clone(),
-            aim: [player.x, player.y, player.z],
-            point: [row.x.into(), row.y.into()],
-            last: clock.monotonic,
-            progress: 0.0,
-            started: false,
-            expires: clock.monotonic + 6.0,
+            travel: Travel::new(
+                [row.x, row.y, row.z],
+                [player.x, player.y, player.z],
+                clock.monotonic,
+                false,
+            ),
         });
         out.extend([arm, batch]);
         Ok(())
@@ -151,7 +172,9 @@ impl LocalWorld<'_> {
                     .catalog
                     .navigation(&flight.map)?
                     .ok_or(Error("missing arrow navigation"))?;
-                self.arrows[index].advance(clock.monotonic, |from, to| grid.line_clear(from, to))
+                self.arrows[index]
+                    .travel
+                    .advance(clock.monotonic, |from, to| grid.line_clear(from, to))
             };
             if result == Step::Flying {
                 index += 1;
@@ -162,7 +185,7 @@ impl LocalWorld<'_> {
                 self.end_arrow(&flight, 2, out)?;
                 continue;
             }
-            if !at_aim(&self.character.actor, flight.aim) {
+            if !at_aim(&self.character.actor, flight.travel.aim) {
                 // A dodge keeps the native flight endpoint and deals no damage.
                 self.end_arrow(&flight, 3, out)?;
                 continue;
@@ -172,7 +195,7 @@ impl LocalWorld<'_> {
                 self.character.actor.id,
                 self.character.revision,
                 &source.unwrap(),
-                flight.aim,
+                flight.travel.aim,
                 clock.epoch_ms,
             )?;
             self.end_arrow(&flight, 3, out)?;
@@ -202,18 +225,15 @@ impl LocalWorld<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn shot(distance: u16) -> Flight {
-        Flight {
-            token: 1,
-            source: 50_000_001,
-            generation: 1,
-            map: "K07".into(),
+    fn shot(distance: u16) -> Travel {
+        Travel {
             aim: [1000, 1000, 0],
             point: [f64::from(1000 + distance), 1000.0],
             last: 0.0,
             progress: 0.0,
             started: false,
             expires: 6.0,
+            speed: None,
         }
     }
     #[test]
@@ -233,6 +253,29 @@ mod tests {
             }
             assert_eq!(flight.point, [1000.0, 1000.0]);
         }
+    }
+    #[test]
+    fn player_arrow_native_acceleration_and_wall_segment() {
+        let mut flight = Travel::new([1000, 1000, 0], [1192, 1000, 0], 0.0, true);
+        for (tick, x) in [
+            1010.0, 1025.0, 1045.0, 1070.0, 1095.0, 1120.0, 1145.0, 1170.0, 1192.0,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            assert_eq!(
+                flight.advance((tick + 1) as f64 * 0.066, |_, _| true),
+                if tick == 8 {
+                    Step::Arrived
+                } else {
+                    Step::Flying
+                }
+            );
+            assert_eq!(flight.point, [x, 1000.0]);
+        }
+        let mut blocked = Travel::new([1000, 1000, 0], [1192, 1000, 0], 0.0, true);
+        assert_eq!(blocked.advance(0.066, |_, to| to[0] < 1010), Step::Blocked);
+        assert_eq!(blocked.point, [1000.0, 1000.0]);
     }
     #[test]
     fn wall_expiration_stall_and_reverse_clock_do_not_replay_flight() {

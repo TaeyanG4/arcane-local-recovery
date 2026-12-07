@@ -14,7 +14,7 @@ fn notice(e: Error) -> &'static str {
     match e.0 {
         "Medicine requires schema11" => "의술 저장 기능이 활성화되지 않은 실행 모드입니다.",
         "Medicine knowledge insufficient" => {
-            "의술 수준이 부족합니다. 감지는 1, 소독은 11, 응급치료는 21이 필요합니다."
+            "의술 수준이 부족합니다. 감지 1·소독 11·응급치료 21·질병치료 31·해독 41이 필요합니다."
         }
         "Medicine cooling down" => "의술을 다시 사용할 때까지 잠시 기다리세요.",
         "clock moved backwards" => "저장된 시각보다 시간이 뒤로 이동해 의술 사용을 보류합니다.",
@@ -27,6 +27,10 @@ fn notice(e: Error) -> &'static str {
         "first aid supports self only" => {
             "현재 응급치료는 자기 캐릭터를 대상으로 사용할 수 있습니다."
         }
+        "cure supports self only" => "질병치료·해독은 자기 캐릭터를 선택하세요.",
+        "not diseased" => "치료할 질병이 없습니다.",
+        "not poisoned" => "해독할 독이 없습니다.",
+        "ailments require schema25" => "이 실행 모드에서는 질병치료·해독을 지원하지 않습니다.",
         "HP already full" => "체력이 가득 차 있어 치료할 필요가 없습니다.",
         "stale character revision" => "저장 상태가 바뀌었습니다. 다시 접속하세요.",
         _ => "의술 처리를 완료하지 못했습니다. 상태를 확인하고 다시 시도하세요.",
@@ -36,6 +40,8 @@ impl LocalWorld<'_> {
     pub(super) fn cancel_casts(&mut self) {
         self.windup = None;
         self.medical_windup = None;
+        self.buff_windup = None;
+        self.bow_windup = None;
     }
     pub(super) fn interrupt_casts(
         &mut self,
@@ -43,7 +49,13 @@ impl LocalWorld<'_> {
         survived: bool,
         out: &mut Frames,
     ) -> Result<()> {
-        let pending = self.windup.is_some() || self.medical_windup.is_some();
+        self.interrupt_casts_with_notice(clock,survived,out,"피격으로 시전이 중단되었습니다. 거리를 벌린 뒤 다시 사용하세요.")
+    }
+    pub(super) fn interrupt_casts_with_notice(
+        &mut self, clock:Clock, survived:bool, out:&mut Frames, notice:&str,
+    )->Result<()> {
+        let pending =
+            self.windup.is_some() || self.medical_windup.is_some() || self.buff_windup.is_some();
         self.cancel_casts();
         // Explain only an actual unpaid interruption. Ordinary hits, fatal
         // hits and repeated attempts within three seconds add no chat noise.
@@ -53,7 +65,7 @@ impl LocalWorld<'_> {
                 .cast_interrupt_notice_at
                 .is_none_or(|at| clock.monotonic >= at + 3.0)
         {
-            out.push(self.say("피격으로 시전이 중단되었습니다. 거리를 벌린 뒤 다시 사용하세요.")?);
+            out.push(self.say(notice)?);
             self.cast_interrupt_notice_at = Some(clock.monotonic);
         }
         Ok(())
@@ -73,7 +85,11 @@ impl LocalWorld<'_> {
                 self.say("물건을 놓고 대화창을 닫은 뒤 의술을 사용하세요.")?,
             ]);
         }
-        if self.windup.is_some() || self.medical_windup.is_some() {
+        if self.windup.is_some()
+            || self.medical_windup.is_some()
+            || self.bow_windup.is_some()
+            || self.buff_windup.is_some()
+        {
             return Ok(vec![]);
         }
         let mut out = self.tick_effect(clock)?;
@@ -211,6 +227,8 @@ impl LocalWorld<'_> {
             rules::DISINFECTION_ABILITY => {
                 format!("소독 완료. 의술 경험치 +{}.", result.experience_delta)
             }
+            rules::CURE_DISEASE_ABILITY => format!("질병치료 완료. 의술 경험치 +{}.", result.experience_delta),
+            rules::CURE_POISON_ABILITY => format!("해독 완료. 의술 경험치 +{}.", result.experience_delta),
             _ => format!(
                 "응급치료: 체력 +{}, 의술 경험치 +{}.",
                 result.healed, result.experience_delta

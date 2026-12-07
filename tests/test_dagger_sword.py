@@ -1,4 +1,4 @@
-"""Dagger ownership, original wire and Sword growth on disposable saves."""
+"""Version 1.1.0: original growth codecs independent of installed patch layers."""
 import json
 import sqlite3
 import socket
@@ -158,7 +158,7 @@ class DaggerSwordTests(unittest.TestCase):
 
     def test_actual_close_attack_sword_growth_native_resources_and_restart(self):
         self.grant(True)
-        from test_client_arrival import ArrivalCodec,movement_result
+        from test_client_arrival import probe_native_path,movement_result
         movement=movement_result()
         for packet in map(bytes.fromhex,movement['outbound_hex']):
             self.world.packet(struct.unpack_from('<I',packet)[0],packet)
@@ -166,7 +166,7 @@ class DaggerSwordTests(unittest.TestCase):
         self.assertEqual(arrived,tuple(movement['final_position']))
         with self.store.connect() as db:db.execute('UPDATE knowledge_progress SET experience=160 WHERE knowledge_id=18')
         self.refresh();before=dict(self.world.character);before['knowledge_xp']=list(before['knowledge_xp'])
-        codec=ArrivalCodec();actor=codec.construct();codec.read_into(serialize_player(before));codec.local_owner(before['object_id'])
+        codec=probe_native_path.SkillCodec();actor=codec.construct();codec.read_into(serialize_player(before));codec.local_owner(before['object_id'])
         target=next(iter(self.world.targets.values()))
         raw=bytes.fromhex('310200007010700e0019014f01055981f0fa02190019')
         raw=raw.replace(struct.pack('<I',50000001),struct.pack('<I',target['wire_id']))
@@ -279,7 +279,7 @@ class DaggerSwordTests(unittest.TestCase):
             self.assertEqual(codec.call(0x4cca00,0x58cd28,[held['wire_id']]),ptr)
 
     def test_growth_reduces_hp_or_mp_cap_and_matches_live_native(self):
-        from test_client_arrival import ArrivalCodec
+        from test_client_arrival import probe_native_path
         self.grant(True)
         for levels in ((80,80,100,90),(80,80,90,100)):
             points=[POINTS[level] for level in levels];points[0]=POINTS[81]-1
@@ -290,7 +290,7 @@ class DaggerSwordTests(unittest.TestCase):
                 db.execute("UPDATE encounters SET hp=max_hp WHERE state='alive'")
             self.refresh();self.world.install_encounters(self.store.load_encounters(self.world.character['id'],'K07'))
             before=dict(self.world.character)
-            codec=ArrivalCodec();codec.construct();codec.read_into(serialize_player(before));codec.local_owner(before['object_id'])
+            codec=probe_native_path.SkillCodec();codec.construct();codec.read_into(serialize_player(before));codec.local_owner(before['object_id'])
             self.now+=1;self.world.attack(next(iter(self.world.targets)))
             after=self.store.get(0)
             self.assertEqual(after['base_points'],grow_sword_once(points))

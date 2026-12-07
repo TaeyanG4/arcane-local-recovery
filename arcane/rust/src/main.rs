@@ -1,3 +1,4 @@
+//! Version 0.28.0: explicit Ice Arrow schema30 migration.
 //! Explicit-save migration entry point. Never starts the original game.
 use arcane_server::{
     Error, Result,
@@ -81,6 +82,11 @@ fn check_store(store: Store) -> Result<()> {
                 .map_err(|_| Error("serialization failed")),
                 "food" => serde_json::to_value(store.consume_food(&value(&r, "use")?)?)
                     .map_err(|_| Error("serialization failed")),
+                "ailment_tick" => serde_json::to_value(store.tick_ailments(value(&r,"owner")?,value(&r,"revision")?,value(&r,"epoch_ms")?)?).map_err(|_|Error("cannot encode diagnostic")),
+                "ailment" => {
+                    serde_json::to_value(store.apply_ailment(value(&r,"owner")?,value(&r,"revision")?,value(&r,"definition")?,value(&r,"epoch_ms")?)?).map_err(|_|Error("cannot encode diagnostic"))
+                },
+                "ailment_medicine" => { serde_json::to_value(store.consume_ailment_medicine(&value(&r,"use")?)?).map_err(|_|Error("cannot encode diagnostic")) },
                 "food_medicine" => {
                     serde_json::to_value(store.consume_food_medicine(&value(&r, "use")?)?)
                         .map_err(|_| Error("serialization failed"))
@@ -209,6 +215,8 @@ fn check_store(store: Store) -> Result<()> {
                 .map_err(|_| Error("serialization failed")),
                 "buy" => serde_json::to_value(store.buy_potion(&value(&r, "trade")?)?)
                     .map_err(|_| Error("serialization failed")),
+                "buy_potion_stacks" => serde_json::to_value(store.buy_potion_stacks(&value(&r, "trade")?)?)
+                    .map_err(|_| Error("serialization failed")) ,
                 "sell" => serde_json::to_value(store.sell_item(&value(&r, "trade")?)?)
                     .map_err(|_| Error("serialization failed")),
                 "ensure_encounters" => serde_json::to_value(
@@ -218,6 +226,23 @@ fn check_store(store: Store) -> Result<()> {
                 "encounters" => serde_json::to_value(
                     store.load_encounters(value(&r, "owner")?, &value::<String>(&r, "map")?)?,
                 )
+                .map_err(|_| Error("serialization failed")),
+                "cast_tactic" => serde_json::to_value(store.cast_tactic(
+                    value(&r, "owner")?,
+                    value(&r, "revision")?,
+                    value(&r, "target")?,
+                    value(&r, "generation")?,
+                    value(&r, "ability")?,
+                    value(&r, "epoch_ms")?,
+                )?)
+                .map_err(|_| Error("serialization failed")),
+                "cast_leglock" => serde_json::to_value(store.cast_leglock(
+                    value(&r, "owner")?,
+                    value(&r, "revision")?,
+                    value(&r, "target")?,
+                    value(&r, "generation")?,
+                    value(&r, "epoch_ms")?,
+                )?)
                 .map_err(|_| Error("serialization failed")),
                 "corpses" => serde_json::to_value(store.load_corpses(
                     value(&r, "owner")?,
@@ -340,12 +365,47 @@ fn run() -> Result<()> {
         | "migrate-wearable-store"
         | "migrate-equipment-color-store"
         | "migrate-armor-store"
+        | "migrate-sight-store"
+        | "migrate-mobility-store"
+        | "migrate-meditation-store"
+        | "migrate-ice-store"
+        | "migrate-bank-store"
+        | "migrate-power-blade-store"
+        | "migrate-caster-store"
+        | "migrate-infected-store"
+        | "migrate-ailment-store"
+        | "migrate-frontier-store"
+        | "migrate-scouting-store"
+        | "migrate-buff-store"
+        | "migrate-tactics-store"
+        | "migrate-debuff-store"
         | "backup-store" => {
             if runtime.is_some() || fields.is_some() {
                 return Err(Error("world options require serve"));
             }
             if command != "backup-store" {
-                let store = if command == "migrate-armor-store" {
+                let store = if command == "migrate-bank-store" { Store::open_bank(&path)? }
+                else if command == "migrate-ice-store" { Store::open_ice(&path)? }
+                else if command == "migrate-power-blade-store" { Store::open_power_blade(&path)? }
+                else if command == "migrate-meditation-store" { Store::open_meditation(&path)? }
+                else if command == "migrate-caster-store" { Store::open_casters(&path)? }
+                else if command == "migrate-infected-store" { Store::open_infected(&path)? }
+                else if command == "migrate-ailment-store" { Store::open_ailments(&path)? }
+                else if command == "migrate-frontier-store" {
+                    Store::open_frontier(&path)?
+                } else if command == "migrate-mobility-store" {
+                    Store::open_mobility(&path)?
+                } else if command == "migrate-sight-store" {
+                    Store::open_sight(&path)?
+                } else if command == "migrate-scouting-store" {
+                    Store::open_scouting(&path)?
+                } else if command == "migrate-debuff-store" {
+                    Store::open_debuffs(&path)?
+                } else if command == "migrate-buff-store" {
+                    Store::open_buffs(&path)?
+                } else if command == "migrate-tactics-store" {
+                    Store::open_tactics(&path)?
+                } else if command == "migrate-armor-store" {
                     Store::open_armor(&path)?
                 } else if command == "migrate-equipment-color-store" {
                     Store::open_equipment_colors(&path)?

@@ -41,7 +41,159 @@ pub(super) fn bump(db: &Connection, owner: u32) -> Result<()> {
     )?;
     Ok(())
 }
+
+/// Mirror original CInventory::Add: each occupied matching slot may absorb
+/// quantity, but the first empty cell immediately receives the remainder.
+pub(super) fn deposit_stack(
+    items: &[Item],
+    incoming: &Item,
+) -> Result<(Vec<(u32, u16)>, Option<(u8, u16)>)> {
+    let limit = rules::stack_limit(incoming.definition_id);
+    let mut remaining = incoming.quantity;
+    let mut updates = vec![];
+    for slot in 0..42 {
+        let Some(item) = items.iter().find(|i| i.container == 0 && i.slot == slot) else {
+            return Ok((updates, Some((slot, remaining))));
+        };
+        if item.definition_id == incoming.definition_id && item.quantity < limit {
+            let amount = remaining.min(limit - item.quantity);
+            updates.push((item.wire_id, item.quantity + amount));
+            remaining -= amount;
+            if remaining == 0 {
+                return Ok((updates, None));
+            }
+        }
+    }
+    Err(Error("bag is full"))
+}
+
 impl Store {
+    /// Reserve an identity only. A dropped connection never subtracts items.
+    pub fn reserve_stack(
+        &self,
+        owner: u32,
+        revision: i64,
+        source: &Item,
+        count: u16,
+    ) -> Result<u32> {
+        let mut db = self.connect()?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let c = check_revision(&tx, owner, revision)?;
+        let items = c.actor.items.as_ref().ok_or(Error("missing inventory"))?;
+        if !items.contains(source)
+            || !matches!(source.container, 0 | 2)
+            || rules::stack_limit(source.definition_id) <= 1
+            || source.germ.is_some()
+            || count == 0
+            || count >= source.quantity
+        {
+            return Err(Error("invalid stack reservation"));
+        }
+        let id = allocate(&tx)?;
+        tx.commit()?;
+        Ok(id)
+    }
+
+    pub fn transfer_stack(
+        &self,
+        owner: u32,
+        revision: i64,
+        source: &Item,
+        held: &Item,
+        destination: [u8; 2],
+    ) -> Result<SavedCharacter> {
+        let [container, slot] = destination;
+        if !matches!(source.container, 0 | 2)
+            || rules::stack_limit(source.definition_id) <= 1
+            || source.germ.is_some()
+            || held.germ != source.germ
+            || held.color != source.color
+            || held.definition_id != source.definition_id
+            || held.quantity == 0
+            || held.quantity > source.quantity
+            || held.quantity > rules::stack_limit(source.definition_id)
+            || (held.container, held.slot) != (source.container, source.slot)
+            || !(container == 0 || container == 2 && slot < 21)
+        {
+            return Err(Error("invalid stack transfer"));
+        }
+        let partial = held.quantity < source.quantity;
+        if (held.wire_id != source.wire_id) != partial {
+            return Err(Error("invalid stack identity"));
+        }
+        let mut db = self.connect()?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let c = check_revision(&tx, owner, revision)?;
+        let mut items = c.actor.items.clone().ok_or(Error("missing inventory"))?;
+        if !items.contains(source) {
+            return Err(Error("stale item location"));
+        }
+        if partial {
+            let next: u32 = tx.query_row(
+                "SELECT next_item_id FROM item_allocator WHERE singleton=1",
+                [],
+                |r| r.get(0),
+            )?;
+            let exists: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM items WHERE wire_id=?1)",
+                [held.wire_id],
+                |r| r.get(0),
+            )?;
+            if held.wire_id < 100_000_000 || held.wire_id >= next || exists {
+                return Err(Error("invalid reserved stack identity"));
+            }
+            items
+                .iter_mut()
+                .find(|i| i.wire_id == source.wire_id)
+                .unwrap()
+                .quantity -= held.quantity;
+        } else {
+            items.retain(|i| i.wire_id != source.wire_id);
+        }
+        let (updates, remainder) = if container == 0 {
+            deposit_stack(&items, held)?
+        } else {
+            if items.iter().any(|i| i.container == 2 && i.slot == slot) {
+                return Err(Error("destination occupied"));
+            }
+            (vec![], Some((slot, held.quantity)))
+        };
+        // Save provenance before deleting the whole source. All quantity and
+        // identity changes commit together, including an entirely merged item.
+        let mut origin: Option<String> = tx.query_row(
+            "SELECT origin_key FROM items WHERE wire_id=?1",
+            [source.wire_id],
+            |r| r.get(0),
+        )?;
+        if partial {
+            // origin_key is unique per owner. Keep its provenance family while
+            // assigning the reserved wire identity to the additional stack.
+            origin = origin
+                .map(|key| format!("{}@{}", key.split('@').next().unwrap_or(&key), held.wire_id));
+        }
+        if partial {
+            tx.execute(
+                "UPDATE items SET quantity=?1 WHERE wire_id=?2",
+                params![source.quantity - held.quantity, source.wire_id],
+            )?;
+        } else {
+            tx.execute("DELETE FROM items WHERE wire_id=?1", [source.wire_id])?;
+        }
+        for (id, quantity) in updates {
+            tx.execute(
+                "UPDATE items SET quantity=?1 WHERE wire_id=?2",
+                params![quantity, id],
+            )?;
+        }
+        if let Some((slot, quantity)) = remainder {
+            tx.execute("INSERT INTO items(wire_id,owner_id,definition_id,quantity,container,slot,color,origin_key) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",params![held.wire_id,owner,held.definition_id,quantity,container,slot,held.color,origin])?;
+        }
+        bump(&tx, owner)?;
+        let result = load(&tx, owner)?.ok_or(Error("missing character"))?;
+        tx.commit()?;
+        Ok(result)
+    }
+
     pub fn claim_grant(&self, owner: u32) -> Result<SavedCharacter> {
         let mut db = self.connect()?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -180,7 +332,7 @@ impl Store {
             }
         } else if source[0] == 1
             || container == 1
-            || !(matches!(item.definition_id, 803 | 174 | 191 | 193)
+            || !(crate::rules::is_potion(item.definition_id) || matches!(item.definition_id, 70 | 71 | 803 | 174 | 175 | 192 | 473 | 482 | 485 | 486)
                 || crate::creatures::is_loot(item.definition_id))
         {
             return Err(Error("unsupported inventory item"));
@@ -211,6 +363,9 @@ impl Store {
         let mut db = self.connect()?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let c = check_revision(&tx, owner, revision)?;
+        if c.actor.hp == 0 {
+            return Err(Error("character is dead"));
+        }
         let item = c
             .actor
             .items
@@ -223,12 +378,14 @@ impl Store {
         {
             return Err(Error("not a usable potion"));
         }
-        let magic = item.definition_id == rules::MAGIC_POTION;
-        let (current, maximum, recovery) = if magic {
-            (c.actor.mp, c.max_mp, 56)
+        let spec=rules::potion(item.definition_id).ok_or(Error("not a usable potion"))?;
+        let magic=spec.magic;
+        let (current, maximum) = if magic {
+            (c.actor.mp, c.max_mp)
         } else {
-            (c.actor.hp, c.maximum_hp(), 64)
+            (c.actor.hp, c.maximum_hp())
         };
+        let recovery=spec.recovery;
         if current >= maximum {
             return Err(Error(if magic {
                 "MP already full"
@@ -258,6 +415,28 @@ impl Store {
         let result = load(&tx, owner)?.ok_or(Error("missing character"))?;
         tx.commit()?;
         Ok((result, remaining))
+    }
+    /// One passive tick, committed as one revision. No missed-tick replay.
+    pub fn recover_resources(&self, owner: u32, revision: i64) -> Result<SavedCharacter> {
+        let mut db = self.connect()?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let c = check_revision(&tx, owner, revision)?;
+        if c.actor.hp == 0 { tx.commit()?; return Ok(c); }
+        let hp = c.maximum_hp().min(c.actor.hp.saturating_add(c.natural_hp_recovery()));
+        let mp = c.max_mp.min(c.actor.mp.saturating_add(c.natural_mp_recovery()));
+        let pp = if let Some(n) = &c.actor.nutrition {
+            Some(c.maximum_pp()?.min(n.pp.saturating_add(c.natural_pp_recovery()?)))
+        } else { None };
+        let pp_changed = pp != c.actor.nutrition.as_ref().map(|n| n.pp);
+        if hp == c.actor.hp && mp == c.actor.mp && !pp_changed { tx.commit()?; return Ok(c); }
+        if pp_changed {
+            tx.execute("UPDATE character_nutrition SET pp=?1 WHERE owner_id=?2", params![pp,owner])?;
+        }
+        tx.execute("UPDATE characters SET hp=?1,mp=?2 WHERE id=?3", params![hp,mp,owner])?;
+        bump(&tx, owner)?;
+        let result = load(&tx, owner)?.ok_or(Error("missing character"))?;
+        tx.commit()?;
+        Ok(result)
     }
     pub fn heal_resources(&self, owner: u32, revision: i64) -> Result<SavedCharacter> {
         let mut db = self.connect()?;

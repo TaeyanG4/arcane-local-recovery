@@ -1,4 +1,4 @@
-"""Original city associations and Rust supply loop; temporary saves, no GUI."""
+"""Version 1.1.0: original city associations and Rust supply loop; temporary saves, no GUI."""
 from pathlib import Path
 import hashlib
 import struct
@@ -58,7 +58,7 @@ class CitySupplyTests(unittest.TestCase):
         # Independent anchors, using only publicly included test helpers.
         sys.path.insert(0, str(ROOT/'inspection/field-research'))
         from probe_objects import Reader, read_sign
-        from test_client_arrival import ArrivalCodec
+        from probe_skill_integration import SkillCodec
         anchors = (
             ('ec928fdfea0f80d7a132f23915ef9614decbae88b95755b94ff5d719e183c26c',0x2e7c8,0x2e841,0x2e86e),
             ('982ae76b2fc2615cddc3e3108599f12fd7b5a7da659065d53495185dbf4faea2',0x34adb,0x34b54,0x34b8f),
@@ -82,7 +82,7 @@ class CitySupplyTests(unittest.TestCase):
             n = next(n for n in rows if n['npc_key']==city[1])
             self.assertEqual((n['display_name'], n['definition_id'], [n['x'],n['y'],n['z']]),
                              (city[2], 61, [city[4],city[5],0]))
-            c = ArrivalCodec(); actor = c.construct()
+            c = SkillCodec(); actor = c.construct()
             raw = serialize_player(LocalWorld.npc_snapshot(n))
             c.read_into(raw); self.assertEqual(c.write_actor(), raw)
             self.assertEqual(struct.unpack('<iii', c.uc.mem_read(actor+4,12)), (city[4],city[5],0))

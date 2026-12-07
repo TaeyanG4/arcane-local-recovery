@@ -95,6 +95,13 @@ const CITY_SUPPLY: [Placement; 3] = [
     },
 ];
 
+// Exact preserved field/name associations; capacity/fees remain local policy.
+const BANKS: [Placement;2] = [
+    Placement {key:"K07/chris",map:"K07",definition:61,xy:[1680,2672],name:"크리스",revision:1},
+    Placement {key:"I09/farhad",map:"I09",definition:61,xy:[4783,6768],name:"팔하드",revision:1},
+];
+pub(crate) fn is_banker(key:&str)->bool { BANKS.iter().any(|p|p.key==key) }
+
 pub(crate) fn is_potion_merchant(key: &str) -> bool {
     matches!(
         key,
@@ -105,7 +112,7 @@ pub(crate) fn is_potion_merchant(key: &str) -> bool {
 pub(crate) fn valid_placement(npc: &Npc) -> bool {
     PLACEMENTS
         .iter()
-        .chain(CITY_SUPPLY.iter())
+        .chain(CITY_SUPPLY.iter()).chain(BANKS.iter())
         .any(|p| matches(npc, p))
 }
 
@@ -142,7 +149,14 @@ pub(super) fn migration_preflight(db: &Connection) -> Result<Vec<u32>> {
         owners.entry(row.owner_id).or_default().push(row);
     }
     let mut legacy = vec![];
-    for (owner, rows) in owners {
+    for (owner, mut rows) in owners {
+        let version:u32=db.pragma_query_value(None,"user_version",|r|r.get(0))?;
+        for n in rows.iter().filter(|n|is_banker(&n.npc_key)) {
+            if version<31 || !BANKS.iter().any(|p|matches(n,p)) {
+                return Err(Error("invalid bank NPC placement"));
+            }
+        }
+        rows.retain(|n|!is_banker(&n.npc_key));
         let exists: bool = db.query_row(
             "SELECT EXISTS(SELECT 1 FROM characters WHERE id=?1)",
             [owner],
@@ -262,7 +276,7 @@ pub(super) fn check_npc(
         .ok_or(Error("NPC target changed"))?;
     let expected = PLACEMENTS
         .iter()
-        .chain(CITY_SUPPLY.iter())
+        .chain(CITY_SUPPLY.iter()).chain(BANKS.iter())
         .find(|p| p.key == key)
         .ok_or(Error("unsupported NPC"))?;
     let dx = i64::from(owner.actor.x) - i64::from(npc.x);
@@ -296,18 +310,29 @@ impl Store {
         if !city_supply && matches!(map, "I09" | "M07") {
             return Ok(vec![]);
         }
+        let bank_schema=tx.pragma_query_value(None,"user_version",|r|r.get::<_,u32>(0))?>=31;
+        let banks=city_supply && bank_schema;
         let expected: Vec<_> = PLACEMENTS
             .iter()
             .chain(CITY_SUPPLY.iter().filter(|_| city_supply))
+            .chain(BANKS.iter().filter(|_|banks))
             .filter(|p| p.map == map)
             .collect();
         if !expected.is_empty() {
-            let existing = tx
+            let mut existing = tx
                 .prepare(
                     "SELECT * FROM npc_instances WHERE owner_id=?1 AND (map=?2 OR npc_key LIKE ?3)",
                 )?
                 .query_map(params![owner, map, format!("{map}/%")], decode)?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
+            // Earlier runtime modes cannot open banks. Keep the saved rows
+            // intact while validating and hiding them from their K07 population.
+            if bank_schema && !banks {
+                if existing.iter().filter(|n|is_banker(&n.npc_key)).any(|n|!valid_placement(n)) {
+                    return Err(Error("invalid hidden bank placement"));
+                }
+                existing.retain(|n|!is_banker(&n.npc_key));
+            }
             // The previously accepted M07 population is exactly Karim alone.
             // Append Yahya atomically without changing Karim's identity. Any
             // other partial, custom or mixed population still fails closed.
@@ -316,8 +341,11 @@ impl Store {
                 && existing.len() == 1
                 && existing[0].npc_key == "M07/karim"
                 && expected.iter().any(|p| matches(&existing[0], p));
+            let prior_bank=banks && matches!(map,"K07"|"I09")
+                && existing.len()+1==expected.len()
+                && existing.iter().all(|n|!is_banker(&n.npc_key) && expected.iter().any(|p|matches(n,p)));
             if !existing.is_empty()
-                && ((existing.len() != expected.len() && !prior_city)
+                && ((existing.len() != expected.len() && !prior_city && !prior_bank)
                     || existing
                         .iter()
                         .any(|n| !expected.iter().any(|p| matches(n, p))))
@@ -346,6 +374,6 @@ impl Store {
             .query_map(params![owner, map], decode)?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         tx.commit()?;
-        Ok(result)
+        Ok(result.into_iter().filter(|n|banks || !is_banker(&n.npc_key)).collect())
     }
 }

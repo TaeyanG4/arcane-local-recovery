@@ -1,4 +1,4 @@
-"""Original food/PP/disease contracts; no GUI, sockets or actual saves."""
+"""Version 1.1.0: original food/PP/disease contracts; no GUI, sockets or actual saves."""
 import json
 from pathlib import Path
 import subprocess
@@ -515,8 +515,11 @@ class FoodMedicineWorldTests(unittest.TestCase):
             self.assertEqual(self.state['native']['phase'],'SHOP')
 
     def test_original_two_choice_menu_executes_medicine_intent(self):
+        self.native_menu_contract()
+
+    def native_menu_contract(self,key=MEDICINE_KEY,index=3):
         with self.running():
-            self.goto_shop();opening,body=self.select()
+            self.goto_shop();opening,body=self.select(key)
             player=self.state['character']['object_id'];npc=self.npc_id('K07/pharmacist')
             with contextlib.chdir(ROOT),contextlib.redirect_stdout(io.StringIO()):
                 scope=runpy.run_path(str(ROOT/'inspection/astra-native-economy/setevent_probe.py'))
@@ -529,12 +532,12 @@ class FoodMedicineWorldTests(unittest.TestCase):
                     payload=bytes.fromhex(frame_hex)[9:]
                     codec.uc.mem_write(buf,payload)
                     codec.put(arc+0x14,1);codec.put(arc+0x24,buf);codec.put(arc+0x28,buf+len(payload))
-                    codec.call(0x437350,0x58cc88,[arc,0x1203])
+                    codec.call(0x437350,0x58cc88,[arc,0x1203],instruction_limit=500000)
                     self.assertEqual(codec.get(arc+0x24),buf+len(payload))
             dispatch(opening['frames'])
             self.assertEqual(codec.get(scope['PLAYER']+0x3fa8),1)
             # #init/#close occupy0/1; potion is2, medicine is3, close is4.
-            self.assertEqual(codec.call(0x413220,scope['NPC']+0x3f7c,[3,0,0,player,npc]),0)
+            self.assertEqual(codec.call(0x413220,scope['NPC']+0x3f7c,[index,0,0,player,npc]),0)
             scope['order'].clear();dispatch(body['frames'])
             request=intent_request(self.state['native']['intent']['token'])
             self.assertEqual(scope['order'],[('wire',request.hex()),('exit383',)])
@@ -629,28 +632,35 @@ class NutritionTcpTests(unittest.TestCase):
     enter=tcp.RustServerTests.enter
 
     def test_medicine_purchase_unread_response_duplicate_cure_and_restart(self):
-        result=subprocess.run([str(self.binary),'migrate-nutrition-store','--save',str(self.path)],capture_output=True,text=True,encoding='utf-8',timeout=15,creationflags=subprocess.CREATE_NO_WINDOW)
+        self.exercise_medicine_tcp()
+
+    def exercise_medicine_tcp(self,definition=174,price=50,key=MEDICINE_KEY):
+        modern=definition!=174
+        runtime_level=13 if modern else 9
+        result=subprocess.run([str(self.binary),'migrate-ailment-store' if modern else 'migrate-nutrition-store','--save',str(self.path)],capture_output=True,text=True,encoding='utf-8',timeout=15,creationflags=subprocess.CREATE_NO_WINDOW)
         self.assertEqual(result.returncode,0,result.stderr)
         with self.store.connect() as db:
             db.execute('UPDATE characters SET x=2683,y=4701,gold=1000')
-            db.execute('UPDATE character_nutrition SET food_poisoned=1,pp=17')
+            db.execute('UPDATE character_nutrition SET food_poisoned=?,pp=17',(int(not modern),))
+            if modern:db.execute('INSERT INTO character_ailments VALUES(1,?,?,0)',(int(definition==175),int(definition==192)))
+        status_query='SELECT pp,food_poisoned FROM character_nutrition' if not modern else 'SELECT pp,'+('typhoid' if definition==175 else 'poisoned')+' FROM character_nutrition JOIN character_ailments USING(owner_id)'
         def saved():
             with self.store.connect() as db:
                 return (db.execute('SELECT gold FROM characters').fetchone()[0],
-                    [tuple(r) for r in db.execute('SELECT wire_id,quantity FROM items WHERE definition_id=174')],
-                    tuple(db.execute('SELECT pp,food_poisoned FROM character_nutrition').fetchone()),
+                    [tuple(r) for r in db.execute('SELECT wire_id,quantity FROM items WHERE definition_id=?',(definition,))],
+                    tuple(db.execute(status_query).fetchone()),
                     db.execute('SELECT count(*) FROM trade_receipts').fetchone()[0])
-        with self.server(level=9):
+        with self.server(level=runtime_level):
             with socket.create_connection(self.address,timeout=3) as sock:
                 tcp.receive(sock);sock.sendall(tcp.LOGIN);tcp.receive(sock);self.enter(sock)
                 with self.store.connect() as db:npc=db.execute("SELECT wire_id FROM npc_instances WHERE npc_key='K07/pharmacist'").fetchone()[0]
                 self.exchange(sock,target_action(2,npc,2683,4701))
-                replies=self.exchange(sock,body_request(MEDICINE_KEY),fragmented=True)
+                replies=self.exchange(sock,body_request(key),fragmented=True)
                 request=intent_request(token_from_body(b''.join(replies)))
                 for byte in tcp.frame(b'#',request):sock.sendall(bytes([byte]))
                 deadline=time.monotonic()+3
                 while saved()[0]==1000 and time.monotonic()<deadline:time.sleep(.02)
-                committed=saved();self.assertEqual((committed[0],committed[2],committed[3]),(950,(17,1),1))
+                committed=saved();self.assertEqual((committed[0],committed[2],committed[3]),(1000-price,(17,1),1))
                 sock.shutdown(socket.SHUT_WR)
                 while sock.recv(4096):pass
             with socket.create_connection(self.address,timeout=3) as sock:
@@ -658,9 +668,9 @@ class NutritionTcpTests(unittest.TestCase):
                 self.exchange(sock,request);self.assertEqual(saved(),committed)
                 raw=cat_action(args=((5,committed[1][0][0]),));cure=raw[:4]+struct.pack('<HH',2683,4701)+raw[8:]
                 self.exchange(sock,cure,fragmented=True)
-                cured=saved();self.assertEqual(cured,(950,[],(17,0),1))
+                cured=saved();self.assertEqual(cured,(1000-price,[],(17,0),1))
                 self.exchange(sock,cure);self.assertEqual(saved(),cured)
-        with self.server(level=9):
+        with self.server(level=runtime_level):
             with socket.create_connection(self.address,timeout=3) as sock:
                 tcp.receive(sock);sock.sendall(tcp.LOGIN);tcp.receive(sock);self.enter(sock)
                 self.exchange(sock,request);self.exchange(sock,cure);self.assertEqual(saved(),cured)

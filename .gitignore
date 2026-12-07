@@ -75,6 +75,11 @@
 !/inspection/dagger-sword-research/probe_dagger_skill.py
 !/inspection/dagger-sword-research/probe_dagger_attack.py
 
+
+!/inspection/first-attack-research/
+/inspection/first-attack-research/*
+!/inspection/first-attack-research/probe_fireball.py
+
 # Generated files, credentials and user state never belong in Git.
 **/__pycache__/
 **/target/

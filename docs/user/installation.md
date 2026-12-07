@@ -30,9 +30,23 @@ py -3.12 -m venv .venv
 
 실행기는 `Cargo.lock`에 고정된 의존성으로 Rust 서버의 release 빌드를 확인합니다. 첫 실행에는 의존성 다운로드와 컴파일 시간이 필요하며, 이후에는 변경된 부분만 다시 빌드합니다. 빌드가 실패하면 게임을 시작하지 않습니다. 실행·설정 도구에는 외부 Python 패키지가 필요하지 않습니다. 개발 검사를 할 때만 `requirements-dev.txt`를 설치합니다.
 
-준비 도구는 원본을 `inspection/extracted/Program_Executable_Files/`에 보존하고, 게임 자산과 수정된 실행 복사본을 `runtime/`에 만듭니다. 직접 지정한 원본 폴더는 수정하지 않습니다. 실행 파일 패치는 바이트와 해시를 확인하며, 기존 실행 복사본이 달라지면 교체 전 백업합니다. 설정의 기억된 계정은 실행 복사본에서 `local`로 바꿉니다.
+준비 도구는 원본을 `inspection/extracted/Program_Executable_Files/`에 보존하고, 게임 자산과 수정된 실행 복사본을 `runtime/`에 만듭니다. 직접 지정한 원본 폴더는 수정하지 않습니다. 실행 파일 패치는 바이트와 해시를 확인하며, 기존 실행 복사본이 달라지면 교체 전 백업합니다. 최초 준비 때 설정의 기억된 계정은 실행 복사본에서 `local`로 바꿉니다. 이후에는 기존 `runtime/Arcane.cfg`의 단축키·환경설정을 보존합니다.
 
 외부 DLL은 자동 다운로드하지 않습니다. 릴리스의 DLL을 직접 준비하고 `--wrapper`로 지정하세요. 개발 당시 사용한 버전은 7.1.0.0입니다.
+
+## 기존 설치 업데이트
+
+1. 게임과 기존 실행기를 정상 종료합니다.
+2. 저장소의 최신 소스를 받습니다. Git으로 설치했다면 로컬 변경을 보존한 상태에서 갱신합니다.
+3. 최초 설치 때와 같은 원본/DLL 경로로 준비 명령을 다시 실행합니다.
+4. `Start_Arcane.cmd`로 시작하고 `Bank: ON`을 확인합니다.
+
+```powershell
+.\.venv\Scripts\python.exe tools\prepare_runtime.py --source "C:\Games\ArcaneOriginal" --wrapper "C:\Downloads\cnc-ddraw\ddraw.dll"
+.\Start_Arcane.cmd
+```
+
+Git 갱신만으로 실행 중인 서버나 기존 `runtime/ArcaneLocal.exe`가 자동 교체되지는 않습니다. 이 개발 작업 공간에 별도로 준비한 로컬 업데이트 묶음은 다음 기본 실행 때 적용됩니다. 새 캐릭터를 만들 필요는 없습니다. 기존 설정을 보존하며 저장 이관 전에 검증된 백업을 만듭니다.
 
 ## 접속과 종료
 
@@ -50,7 +64,7 @@ py -3.12 -m venv .venv
 | 경로 | 용도 |
 | --- | --- |
 | `display-settings.json` | 개인 화면 설정 |
-| `saves/arcane.sqlite3` | 캐릭터 저장. 기본 실행은 검증 백업 후 음식·시체·의상·장비를 포함한 schema17 사용 |
+| `saves/arcane.sqlite3` | 캐릭터 저장. 기본 실행은 검증 백업 후 음식·감염·주문 효과·은행 물품을 포함한 schema31 사용 |
 | `saves/backups/` | 실행·이관 전 저장 백업 |
 | `logs/launcher.log` | 빌드 이후 실행·게임 종료·창 진단 |
 | `logs/server-rust.log` | Rust 서버 시작 실패·세션 오류 |

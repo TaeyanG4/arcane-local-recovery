@@ -17,6 +17,7 @@ enum Phase {
     WaitSelection,
     WaitIntent,
     Shop,
+    Bank,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -39,7 +40,10 @@ enum Verb {
     Sword(u16),
     Weapon(u16),
     Armor(u16),
-    FoodMedicine,
+    Ammunition(u16),
+    FoodMedicine(u16),
+    ReturnOrb(u16),
+    HigherPotion(u16),
     Buy,
     Sell,
 }
@@ -113,7 +117,8 @@ impl LocalWorld<'_> {
         self.native_enabled
             && self.ready
             && self.pending.is_none()
-            && self.held_item.is_none()
+            && (self.held_item.is_none() || context.phase==Phase::Bank)
+            && (context.phase!=Phase::Bank || c.hp>0 && c.bank && self.bank_enabled)
             && c.battle_mode == 0
             && c.id == context.owner_id
             && c.map == context.map
@@ -125,6 +130,69 @@ impl LocalWorld<'_> {
                     && within(c, row)
             })
     }
+    /// Called only after expire_support committed. Carry the current native
+    /// selection across exactly that effect-only revision, never a stale snapshot.
+    pub(super) fn preserve_native_after_effect_expiry(
+        &mut self,
+        next: &SavedCharacter,
+        expired: &[(u32, i64)],
+        clock: Clock,
+    ) -> Result<()> {
+        let old = &self.character;
+        if expired.is_empty() || old.revision.checked_add(1) != Some(next.revision)
+            || old.inventory_origins != next.inventory_origins
+        {
+            return Ok(());
+        }
+        let Some(context) = self.native.as_ref().filter(|c| {
+            c.state == State::Open && c.revision == old.revision && self.native_current(c, clock)
+                && c.intent.as_ref().is_none_or(|i| {
+                    i.state == IntentState::Issued && i.revision == old.revision
+                        && clock.monotonic < i.expires
+                })
+        }) else { return Ok(()); };
+        let epoch = context.epoch;
+        // Compare every saved gameplay field, including inventory/XP/position.
+        // Reproduce only the writes made by expire_support; added or replaced
+        // effects and unrevisioned changes must still close the old selection.
+        let mut expected = old.clone();
+        let mut count = 0;
+        for effect in &mut expected.effects {
+            if effect.state != "ACTIVE" { continue; }
+            if clock.epoch_ms < effect.cast_at_epoch_ms
+                || clock.epoch_ms < effect.last_seen_epoch_ms
+            {
+                return Ok(());
+            }
+            if expired.contains(&(effect.ability_id, effect.generation)) {
+                effect.state = "EXPIRED".into();
+                count += 1;
+            } else {
+                effect.last_seen_epoch_ms = effect.last_seen_epoch_ms.max(clock.epoch_ms);
+            }
+        }
+        if count != expired.len() { return Ok(()); }
+        // load() exposes only ACTIVE durable effects.
+        expected.effects.retain(|e| e.state == "ACTIVE");
+        expected.actor.active_effects.retain(|e| !expired.iter().any(|(a, _)| *a == e.ability_id));
+        expected.revision = next.revision;
+        expected.updated_at.clone_from(&next.updated_at);
+        if serde_json::to_value(&expected).map_err(|_| Error("effect snapshot serialization failed"))?
+            != serde_json::to_value(next).map_err(|_| Error("effect snapshot serialization failed"))?
+        {
+            return Ok(());
+        }
+        let previous = old.revision;
+        if !self.preserve_shop_after_effect_expiry(previous, next.revision, epoch, clock) {
+            return Ok(());
+        }
+        let context = self.native.as_mut().expect("validated native context");
+        context.revision = next.revision;
+        if let Some(intent) = context.intent.as_mut() { intent.revision = next.revision; }
+        // Nonces, cached menu bodies, selected items, prices and deadlines remain
+        // unchanged. The store validates the current revision again at commit.
+        Ok(())
+    }
     pub(super) fn publish(
         &mut self,
         character: SavedCharacter,
@@ -135,15 +203,20 @@ impl LocalWorld<'_> {
         let previous = &self.character.actor;
         let current = &character.actor;
         let mut nutrition_events = Vec::new();
+        let mut ailment_notices = Vec::new();
         if let (Some(old), Some(new)) = (&previous.nutrition, &current.nutrition) {
             if old.pp != new.pp {
                 nutrition_events.push(world::physical_power(current.object_id, new.pp)?);
             }
-            if old.food_poisoned != new.food_poisoned {
-                nutrition_events.push(world::food_poison_effect(
-                    current.object_id,
-                    if new.food_poisoned { 0x1c } else { 0x1d },
-                )?);
+            if !old.poisoned && new.poisoned { ailment_notices.push("독에 걸렸습니다. 해독포션이나 의술의 해독을 사용하세요."); }
+            if !old.typhoid && new.typhoid { ailment_notices.push("장티푸스에 걸렸습니다. 장티푸스약이나 의술의 질병치료를 사용하세요."); }
+            // Remove the old category before adding a replacement. Original
+            // removal clears the category, including a newly added disease.
+            for definition in old.ailments() {
+                if !new.ailments().contains(&definition) { nutrition_events.push(world::ailment_effect(current.object_id,0x1d,definition)?); }
+            }
+            for definition in new.ailments() {
+                if !old.ailments().contains(&definition) { nutrition_events.push(world::ailment_effect(current.object_id,0x1c,definition)?); }
             }
         }
         if previous.map != current.map {
@@ -156,6 +229,7 @@ impl LocalWorld<'_> {
             self.cancel_casts();
         }
         self.character = character;
+        for notice in ailment_notices { out.push(self.say(notice)?); }
         if !nutrition_events.is_empty() {
             out.push(world::batch(
                 self.character.actor.object_id,
@@ -206,6 +280,7 @@ impl LocalWorld<'_> {
             }
             return Ok(());
         }
+        if self.native.as_ref().is_some_and(|c|c.phase==Phase::Bank) { self.cancel_drag(false,out)?; }
         let Some(context) = self.native.as_mut() else {
             return Ok(());
         };
@@ -253,6 +328,7 @@ impl LocalWorld<'_> {
                         self.store.ensure_npcs(c.id, &c.map)?
                     },
                     corpses: self.store.load_corpses(c.id, &c.map, clock.epoch_ms)?,
+                    tactics: self.load_tactics(&c.map, clock)?,
                 };
                 let load = world::map_change(c, 0)?;
                 let frame = population.frame(&self.character)?;
@@ -285,6 +361,7 @@ impl LocalWorld<'_> {
     fn native_choice(&self, row: &Npc) -> Result<(String, Option<Verb>, Option<String>)> {
         let owner = self.character.actor.id;
         let (key,verb,notice) = match row.npc_key.as_str() {
+            key if self.bank_enabled && crate::store::npcs::is_banker(key) && self.character.actor.bank => (menu::BANK_KEY,None,Some("은행 보관함은 두 도시에서 공유합니다. 왼쪽 은행과 오른쪽 가방 사이로 물품을 옮기세요.".into())),
             "K07/instructor" => {
                 let (quest,_,_) = self.store.quest_status(owner)?;
                 match quest {
@@ -310,7 +387,11 @@ impl LocalWorld<'_> {
             key if crate::store::npcs::is_potion_merchant(key) => ("포션 거래 안내",None,Some(format!("talk {}와 shop {}에서 이용하세요.",row.display_name,row.display_name))),
             "K07/food" if self.native_sell_enabled => ("닭고기 판매",Some(Verb::Sell),None),
             "K07/food" => ("재료 판매 안내",None,Some("올가 거래는 !talk 올가와 !sell 닭고기에서 이용하세요.".into())),
-            "K07/general_store" if self.native_loot_shop_enabled => ("전리품 판매",Some(Verb::Sell),Some(if self.regional_hunt {
+            "K07/general_store" if self.native_loot_shop_enabled => ("전리품 판매",Some(Verb::Sell),Some(if self.infected_hunt {
+                "뼈 7골드, 가죽 13골드, 오크의 귀 18골드, 핏덩어리 25골드, 고블린의 주머니 15골드, 산화액 5골드, 썩은살점 15골드. 가방에서 판매할 물건 한 개를 선택하세요."
+            } else if self.frontier_hunt {
+                "뼈 7골드, 가죽 13골드, 오크의 귀 18골드, 아케론의 핏덩어리 25골드, 고블린의 주머니 15골드. 가방에서 판매할 물건 한 개를 선택하세요."
+            } else if self.regional_hunt {
                 "뼈 1개 7골드, 가죽 1개 13골드, 아케론의 핏덩어리 1개 25골드. 가방에서 선택하세요. 제임스의 전리품 매입은 로컬 복원 설정입니다."
             } else {
                 "뼈 1개 7골드, 아케론의 핏덩어리 1개 25골드. 가방에서 선택하세요. 제임스의 전리품 매입은 로컬 복원 설정입니다."
@@ -351,14 +432,32 @@ impl LocalWorld<'_> {
             return Ok(());
         }
         let row = row.ok_or(Error("NPC disappeared"))?;
+        if crate::store::npcs::is_banker(&row.npc_key) && (!self.bank_enabled || c.hp==0) {
+            out.push(self.say(if c.hp==0 {"살아 있는 상태에서 은행을 이용하세요."}
+                else {"은행을 이용하려면 최신 실행기로 다시 시작하세요."})?);
+            return Ok(());
+        }
         let (key, verb, notice) = self.native_choice(row)?;
         let opening = if c.nutrition.is_some()
             && self.native_shop_enabled
             && crate::store::npcs::is_potion_merchant(&row.npc_key)
         {
-            menu::open_actions(c.object_id, npc, &[&key, menu::FOOD_MEDICINE_KEY])?
+            if self.higher_potions {
+                menu::pharmacy_open(c.object_id,npc,self.store.ailments_enabled()?,self.return_orbs)?
+            } else {
+            let mut choices=vec![key.as_str(),menu::FOOD_MEDICINE_KEY];
+            if self.store.ailments_enabled()? { choices.extend([menu::TYPHOID_MEDICINE_KEY,menu::ANTIDOTE_KEY]); }
+            if self.return_orbs { choices.extend(rules::RETURN_ORBS.iter().map(|o|o.key)); }
+            menu::open_actions(c.object_id, npc, &choices)?
+            }
         } else if row.npc_key == "M07/yahya" && self.arrow_control && self.native_shop_enabled {
-            menu::equipment_open(c.object_id, npc, self.store.armor_enabled()?)?
+            menu::equipment_trade_open(
+                c.object_id,
+                npc,
+                self.store.armor_enabled()?,
+                self.archery_control,
+                self.equipment_sale,
+            )?
         } else {
             menu::open(c.object_id, npc, &key)?
         };
@@ -391,7 +490,7 @@ impl LocalWorld<'_> {
             // Reading and revisiting a cached catalog page sends no request.
             // Give browsing five minutes; actual purchase intents stay short.
             expires: clock.monotonic
-                + if row.npc_key == "M07/yahya" {
+                + if crate::store::npcs::is_banker(&row.npc_key) || row.npc_key == "M07/yahya" || self.higher_potions && crate::store::npcs::is_potion_merchant(&row.npc_key) {
                     300.0
                 } else {
                     30.0
@@ -459,7 +558,7 @@ impl LocalWorld<'_> {
         // The visible Close key remains available after DoBuy/DoSell moves
         // the context into Shop. Use the authoritative cleanup path so a
         // selected sale item and the native cursor are restored together.
-        if key == "닫기" && self.shop_active() {
+        if key == "닫기" && (self.shop_active() || self.bank_context(clock).is_some()) {
             self.close_native(None, false, clock, out)?;
             return Ok(());
         }
@@ -467,11 +566,19 @@ impl LocalWorld<'_> {
             .native
             .as_ref()
             .ok_or(Error("native context disappeared"))?;
+        if self.bank_enabled && self.character.actor.bank && crate::store::npcs::is_banker(&context.npc_key)
+            && key==menu::BANK_KEY && context.phase==Phase::WaitSelection
+            && !context.provided.contains(&key) {
+            let context=self.native.as_mut().ok_or(Error("bank context disappeared"))?;
+            context.phase=Phase::Bank;context.provided.insert(key.clone());
+            out.push(menu::body(player,npc,&key,None,context.notice.as_deref(),Some(menu::BANK))?);
+            return Ok(());
+        }
         let armor_enabled = self.store.armor_enabled()?;
         if context.npc_key == "M07/yahya"
             && self.arrow_control
             && self.native_shop_enabled
-            && menu::equipment_page(&key, armor_enabled).is_some()
+            && menu::equipment_client_page(&key, armor_enabled, self.archery_control).is_some()
         {
             if context.phase == Phase::WaitSelection && !context.provided.contains(&key) {
                 self.native
@@ -479,24 +586,53 @@ impl LocalWorld<'_> {
                     .ok_or(Error("native context disappeared"))?
                     .provided
                     .insert(key.clone());
-                out.push(menu::equipment_navigation(
+                out.push(menu::equipment_trade_navigation(
                     player,
                     npc,
                     &key,
                     armor_enabled,
+                    self.archery_control,
+                    self.equipment_sale,
                 )?);
             } else {
                 out.push(menu::release(player, npc, None)?);
             }
             return Ok(());
         }
-        let food_medicine = key == menu::FOOD_MEDICINE_KEY
+        let pharmacy=self.higher_potions && self.native_shop_enabled
+            && self.character.actor.nutrition.is_some()
+            && crate::store::npcs::is_potion_merchant(&context.npc_key);
+        if pharmacy && menu::pharmacy_page(&key,self.store.ailments_enabled()?,self.return_orbs).is_some() {
+            if context.phase==Phase::WaitSelection && !context.provided.contains(&key) {
+                self.native.as_mut().ok_or(Error("native context disappeared"))?.provided.insert(key.clone());
+                out.push(menu::pharmacy_navigation(player,npc,&key,self.store.ailments_enabled()?,self.return_orbs)?);
+            } else {out.push(menu::release(player,npc,None)?);}
+            return Ok(());
+        }
+        let potion=rules::POTIONS.iter().skip(2).find(|p|p.key==key).filter(|_|pharmacy);
+        let equipment_sale = key == menu::EQUIPMENT_SELL_KEY
+            && self.equipment_sale
+            && context.npc_key == "M07/yahya"
+            && self.native_sell_enabled;
+        let orb=rules::RETURN_ORBS.iter().find(|o|o.key==key).filter(|_|self.return_orbs
+            && self.native_shop_enabled && crate::store::npcs::is_potion_merchant(&context.npc_key));
+        let medicine_definition=menu::medicine_definition(&key);
+        let food_medicine = medicine_definition.is_some()
+            && (medicine_definition==Some(174) || self.store.ailments_enabled()?)
             && self.character.actor.nutrition.is_some()
             && self.native_shop_enabled
             && crate::store::npcs::is_potion_merchant(&context.npc_key);
-        let sword = crate::equipment::from_key(&key).filter(|_| {
-            context.npc_key == "M07/yahya" && self.arrow_control && self.native_shop_enabled
-        });
+        let sword = crate::equipment::from_key(&key)
+            .filter(|_| {
+                context.npc_key == "M07/yahya" && self.arrow_control && self.native_shop_enabled
+            })
+            .filter(|w| w.knowledge != rules::BOW_ID || self.archery_control);
+        let ammunition = [70, 71]
+            .into_iter()
+            .find(|d| crate::equipment::ammo_key(*d) == Some(key.as_str()))
+            .filter(|_| {
+                context.npc_key == "M07/yahya" && self.archery_control && self.native_shop_enabled
+            });
         let armor = crate::equipment::armor_from_key(&key).filter(|_| {
             armor_enabled
                 && context.npc_key == "M07/yahya"
@@ -505,22 +641,34 @@ impl LocalWorld<'_> {
         });
         if context.provided.contains(&key)
             || !food_medicine
+                && !equipment_sale
+                && orb.is_none()
+                && potion.is_none()
                 && sword.is_none()
                 && armor.is_none()
+                && ammunition.is_none()
                 && ![context.action_key.as_str(), "닫기"].contains(&key.as_str())
             || context.phase != Phase::WaitSelection
         {
             out.push(menu::release(player, npc, None)?);
             return Ok(());
         }
-        let verb = if food_medicine {
-            Some(Verb::FoodMedicine)
+        let verb = if equipment_sale {
+            Some(Verb::Sell)
+        } else if let Some(potion)=potion {
+            Some(Verb::HigherPotion(potion.definition))
+        } else if let Some(orb)=orb {
+            Some(Verb::ReturnOrb(orb.definition))
+        } else if food_medicine {
+            Some(Verb::FoodMedicine(medicine_definition.ok_or(Error("missing medicine selection"))?))
+        } else if let Some(definition) = ammunition {
+            Some(Verb::Ammunition(definition))
         } else if let Some(armor) = armor {
             Some(Verb::Armor(armor.definition))
         } else if let Some(sword) = sword {
             Some(if sword.definition == 59 {
                 Verb::Stiletto
-            } else if sword.knowledge == rules::AXE_ID {
+            } else if sword.knowledge != rules::SWORD_ID {
                 Verb::Weapon(sword.definition)
             } else {
                 Verb::Sword(sword.definition)
@@ -529,6 +677,15 @@ impl LocalWorld<'_> {
             context.verb.filter(|_| key == context.action_key)
         };
         if matches!(verb, Some(Verb::Buy | Verb::Sell)) {
+            if equipment_sale {
+                let c = self
+                    .native
+                    .as_mut()
+                    .ok_or(Error("native context disappeared"))?;
+                c.action_key = key.clone();
+                c.verb = Some(Verb::Sell);
+                c.expires = c.expires.min(clock.monotonic + 30.0);
+            }
             self.native
                 .as_mut()
                 .ok_or(Error("native context disappeared"))?
@@ -558,7 +715,7 @@ impl LocalWorld<'_> {
             .native
             .as_mut()
             .ok_or(Error("native context disappeared"))?;
-        if food_medicine || sword.is_some() || armor.is_some() {
+        if food_medicine || orb.is_some() || potion.is_some() || sword.is_some() || armor.is_some() || ammunition.is_some() {
             context.action_key = key.clone();
             context.verb = verb;
         }
@@ -616,10 +773,19 @@ impl LocalWorld<'_> {
             "journey not active" => "수락한 탐험 임무가 없거나 이미 보상을 받았습니다.".into(),
             "journey towns missing" => self.journey_notice()?,
             "bag is full" => "가방이 가득 찼습니다. 공간을 만든 뒤 다시 수령하세요.".into(),
-            "insufficient gold" if verb == Verb::FoodMedicine => {
-                "식중독약 한 개 구입에는 50골드가 필요합니다.".into()
+            "insufficient gold" if matches!(verb,Verb::ReturnOrb(_)) => {
+                "귀환구슬 한 개 구입에는 300골드가 필요합니다.".into()
+            }
+            "insufficient gold" if matches!(verb,Verb::FoodMedicine(_)) => {
+                match verb { Verb::FoodMedicine(id)=>format!("{} 한 개 구입에는 {}골드가 필요합니다.",rules::medicine_name(id)?,rules::medicine_price(id)?),_=>unreachable!() }
+            }
+            "insufficient gold" if matches!(verb,Verb::HigherPotion(_)) => {
+                let Verb::HigherPotion(id)=verb else {unreachable!()};
+                let spec=rules::higher_potion(id).ok_or(Error("unsupported higher potion"))?;
+                format!("{} 한 개 구입에는 {}골드가 필요합니다.",spec.name,spec.price)
             }
             "insufficient gold" => match verb {
+                Verb::Ammunition(_) => "탄약 20개 구입에는 20골드가 필요합니다.".into(),
                 Verb::Armor(id) => {
                     let spec =
                         crate::equipment::armor(id).ok_or(Error("unsupported armor stock"))?;
@@ -632,10 +798,14 @@ impl LocalWorld<'_> {
                 }
                 _ => "스틸레토우 구입에는 75골드가 필요합니다.".into(),
             },
-            "potion stacks already full" => "식중독약 묶음이 가득 찼습니다.".into(),
+            "potion stacks already full" if matches!(verb,Verb::ReturnOrb(_)) => "귀환구슬 묶음이 가득 찼습니다. 한 묶음은 최대 20개입니다.".into(),
+            "potion stacks already full" => "같은 종류의 포션·약 묶음이 가득 찼습니다. 한 묶음은 최대 5개입니다.".into(),
             "stiletto already owned" => "이미 스틸레토우를 소유하고 있습니다.".into(),
             "sword already owned" => "이미 같은 종류의 검을 소유하고 있습니다.".into(),
             "axe already owned" => "이미 같은 종류의 도끼를 소유하고 있습니다.".into(),
+            "blunt already owned" => "이미 같은 종류의 둔기·스태프를 소유하고 있습니다.".into(),
+            "spear already owned" => "이미 같은 종류의 창을 소유하고 있습니다.".into(),
+            "bow already owned" => "이미 같은 종류의 활·석궁을 소유하고 있습니다.".into(),
             "armor already owned" => "이미 같은 종류의 방어구를 소유하고 있습니다.".into(),
             "equipment purchase requires peace mode" => {
                 "살아 있는 캐릭터가 평화 상태에서 구입할 수 있습니다.".into()
@@ -754,8 +924,31 @@ impl LocalWorld<'_> {
         let owner = self.character.actor.id;
         let player = self.character.actor.object_id;
         match verb {
+            Verb::Ammunition(definition) => {
+                let key = trading::random_request_key()?;
+                let (c, purchases) = self
+                    .store
+                    .buy_ammunition(owner, revision, npc, &key, definition)?;
+                let mut events = vec![];
+                for purchase in purchases {
+                    events.push(match purchase {
+                        economy::Purchase::New { item } => world::live_item_add(player, &item)?,
+                        economy::Purchase::Refill { wire_id, after, .. } => world::event(
+                            player,
+                            0x39,
+                            &[wire_id.to_le_bytes(), u32::from(after).to_le_bytes()].concat(),
+                        ),
+                    });
+                }
+                let notice = format!(
+                    "{} 20개를 가방에 넣었습니다. 20골드 지불, 잔액 {}골드. 활은 화살, 석궁은 볼트를 가방에 두고 사용하세요.",
+                    if definition == 70 { "화살" } else { "볼트" },
+                    c.gold
+                );
+                Ok((c, events, notice, false))
+            }
             Verb::Buy | Verb::Sell => Err(Error("shop action cannot use quest intent")),
-            Verb::FoodMedicine => {
+            Verb::FoodMedicine(definition) | Verb::ReturnOrb(definition) | Verb::HigherPotion(definition) => {
                 let context = self
                     .native
                     .as_ref()
@@ -764,26 +957,27 @@ impl LocalWorld<'_> {
                     .items()?
                     .iter()
                     .filter(|i| {
-                        i.definition_id == rules::FOOD_MEDICINE && matches!(i.container, 0 | 2)
+                        i.definition_id == definition && matches!(i.container, 0 | 2)
                     })
                     .collect();
                 stacks.sort_by_key(|i| (i.container, i.slot, i.wire_id));
+                let orb=rules::return_orb(definition);
                 let target_wire_id = stacks
                     .into_iter()
-                    .find(|i| i.quantity < 5)
+                    .find(|i| i.quantity < if orb.is_some() {20} else {5})
                     .map(|i| i.wire_id);
                 let request = economy::BuyRequest {
                     owner,
                     revision,
                     request_key: trading::random_request_key()?,
                     quantity: 1,
-                    definition_id: rules::FOOD_MEDICINE,
+                    definition_id: definition,
                     target_wire_id,
                     stock_wire_id: 0,
                     npc_wire_id: npc,
                     npc_key: context.npc_key.clone(),
                 };
-                let (c, purchase, _) = self.store.buy_food_medicine(&request)?;
+                let (c, purchase, _) = if orb.is_some() { self.store.buy_return_orb(&request)? } else if rules::higher_potion(definition).is_some() { if self.stack_transfers { self.store.buy_potion_stacks(&request)? } else { self.store.buy_potion(&request)? } } else { self.store.buy_food_medicine(&request)? };
                 let events = match purchase {
                     Some(economy::Purchase::New { item }) => {
                         vec![world::live_item_add(player, &item)?]
@@ -796,8 +990,9 @@ impl LocalWorld<'_> {
                     None => vec![],
                 };
                 let notice = format!(
-                    "식중독약 한 개를 구입했습니다. 50골드 지불, 잔액 {}골드. 소지품에서 사용하면 식중독을 치료합니다.",
-                    c.gold
+                    "{} 한 개를 구입했습니다. {}골드 지불, 잔액 {}골드. 소지품에서 사용하세요.",
+                    if let Some(o)=orb {o.name} else if let Some(p)=rules::higher_potion(definition){p.name}else{rules::medicine_name(definition)?},
+                    if orb.is_some(){300}else if let Some(p)=rules::higher_potion(definition){p.price}else{rules::medicine_price(definition)?},c.gold
                 );
                 Ok((c, events, notice, false))
             }
@@ -910,6 +1105,17 @@ impl LocalWorld<'_> {
             }
         }
     }
+    pub(super) fn bank_context(&self,clock:Clock)->Option<(String,u32)> {
+        self.native.as_ref().filter(|c|c.state==State::Open && c.phase==Phase::Bank
+            && c.revision==self.character.revision && self.native_current(c,clock)
+            && crate::store::npcs::is_banker(&c.npc_key)).map(|c|(c.npc_key.clone(),c.wire_id))
+    }
+    pub(super) fn bank_committed(&mut self,revision:i64)->Result<()> {
+        let c=self.native.as_mut().filter(|c|c.state==State::Open && c.phase==Phase::Bank)
+            .ok_or(Error("bank context disappeared"))?;
+        if self.character.revision.checked_add(1)!=Some(revision) {return Err(Error("bank revision gap"));}
+        c.revision=revision;Ok(())
+    }
     pub(super) fn native_ack(&mut self, payload: &[u8]) -> Result<()> {
         if payload.len() != 4 {
             return Err(Error("invalid native close acknowledgement"));
@@ -917,7 +1123,7 @@ impl LocalWorld<'_> {
         if self
             .native
             .as_ref()
-            .is_some_and(|c| c.phase == Phase::Shop && c.state == State::Open)
+            .is_some_and(|c| matches!(c.phase,Phase::Shop|Phase::Bank) && c.state == State::Open)
         {
             return Ok(());
         }

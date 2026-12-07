@@ -214,3 +214,4 @@ class WolfTests(unittest.TestCase):
             self.assertEqual(self.state['client_effects'],{})
             for ability in (1270,1272):
                 self.assertTrue(any(self.marker(ability,0x1d) in f for f in out['frames']))
+

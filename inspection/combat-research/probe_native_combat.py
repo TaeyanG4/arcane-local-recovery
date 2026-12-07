@@ -1,6 +1,6 @@
 """Original hit/death handlers with real sprite timing metadata, no game UI.
 
-Version 0.11.0. Reuses the class-6 factory and archive fixture. Sprite pixels,
+Version 0.15.0. Reuses the class-6 factory and archive fixture. Sprite pixels,
 sound output and damage-text rendering are isolated; animation selection,
 frame/timing writes, action queues, health and registry remain original x86.
 """
@@ -20,9 +20,9 @@ from test_native_protocol import NativeProtocolTests
 from world_protocol import serialize_player,event
 from unicorn.x86_const import UC_X86_REG_ESP,UC_X86_REG_ECX
 
-CREATURE_SYMBOLS={150:'CI_LIZARDMAN',161:'CI_SKELETON_SWD',162:'CI_SKELETON_ARC',181:'CI_ACHERON',
+CREATURE_SYMBOLS={171:'CI_DEMON',176:'CI_NECROMANCER',193:'CI_BEHOLDER',150:'CI_LIZARDMAN',153:'CI_ORC_SWD',196:'CI_GOBLIN',167:'CI_ZOMBIE',169:'CI_SLIME',161:'CI_SKELETON_SWD',162:'CI_SKELETON_ARC',181:'CI_ACHERON',
                   201:'CI_SNAKE',205:'CI_FOWL',209:'CI_RAT',220:'CI_MALE',221:'CI_FEMALE'}
-PROBE_CREATURES=(150,161,162,181,201,205,209)
+PROBE_CREATURES=(150,153,161,162,167,169,171,176,181,193,196,201,205,209)
 
 
 class CombatCodec(SkillCodec):
@@ -405,6 +405,45 @@ def probe_arrow(distance=288, change='none'):
     return result
 
 
+def probe_spell(creature=193,distance=288,change="none"):
+    """Original default-attack animation plus separately server-supplied spell.
+    Response timing is synthetic; no original damage/AI cadence is inferred.
+    """
+    sys.path.insert(0,str(ROOT/"inspection/first-attack-research"))
+    from probe_fireball import response_probe
+    c,player,animal,owner,caster=prepared(creature)
+    animal=dict(animal,x=player["x"]+distance)
+    c.put(caster+4,animal["x"])
+    prepare_movement_field(c,animal,owner,caster)
+    c.capture_transport()
+    ability,effect,sfx={193:(1052,93,((78,"SI_ELECTRONIC_BOLT","electronic_bolt"),)),
+        176:(1249,95,((82,"SI_THUNDERBOLT","thunderbolt"),))}[creature]
+    result=dict(creature=creature,ability=ability,effect=effect,distance=distance,change=change,
+        source_sha256=hashlib.sha256(SOURCE.read_bytes()).hexdigest())
+    try:
+        writer=NativeProtocolTests();writer.codec=NativeCodec()
+        action=writer.native_action(1,args=[(5,player["object_id"])])
+        c.dispatch(player["object_id"],[event(animal["object_id"],0x14,
+            struct.pack("<2H",animal["x"],animal["y"])+action[8:])])
+        c.reading=False;result["attack_frames"]=[]
+        for tick in range(48):
+            c.call(0x484b00,caster,[0])
+            result["attack_frames"].append(dict(tick=tick,motion=list(c.uc.mem_read(caster+0x22,4))))
+        result["response_timing"]="Synthetic response after 48 native actor updates; original server timing unknown"
+        response_probe(c,animal,player["object_id"],player["x"],owner,result,96,change,
+            effect=effect,ability=ability,sfx=sfx,expected_vtable=None,
+            expected_origin="unspecified",batch_owner=player["object_id"])
+        assert not c.outbound,c.outbound
+        result["source_hp"]=int.from_bytes(c.uc.mem_read(caster+0x66,2),"little")
+        result["target_hp"]=int.from_bytes(c.uc.mem_read(owner+0x66,2),"little")
+        assert result["source_hp"]==33
+        assert result["target_hp"]==(0 if change=="dead" else 60)
+    except Exception as error:
+        result.update(error=repr(error),recent=list(c.recent))
+    result.update(sounds=c.sounds,sprites=c.sprite_records,outbound=[p.hex() for p in c.outbound])
+    return result
+
+
 def prepare_movement_field(c,animal,owner,target):
     """Original K07 raster plus field arrays needed by movement/hit events."""
     sys.path.insert(0,str(ROOT/'inspection/movement-arrival-research'))
@@ -493,11 +532,27 @@ def probe_movement(creature=205,scenario='normal',terrain=False):
     return result
 
 
+
+def probe_contract(creature):
+    result=dict(creature=creature)
+    try:
+        result["hit_death"]=probe(creature)
+        result["attack"]=probe_attack(creature)
+        result["corpse"]=probe_corpse_frames(creature)
+        result["movement"]=[probe_movement(creature,scenario,True) for scenario in ("normal","stop-position","death")]
+        if any("error" in r for r in result["movement"]):result["error"]="movement failure"
+    except Exception as error:result["error"]=repr(error)
+    return result
+
+
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--contract',action='store_true')
     parser.add_argument('--movement',action='store_true')
     parser.add_argument('--corpse-frames',action='store_true')
     parser.add_argument('--arrow',action='store_true')
+    parser.add_argument('--spell',action='store_true')
+    parser.add_argument('--spell-matrix',action='store_true')
     parser.add_argument('--arrow-distance',type=int,choices=(32,64,128,288,512),default=288)
     parser.add_argument('--arrow-change',choices=('none','removed','dead','other-field','move-side','walk-away','run-away'),default='none')
     parser.add_argument('--creature',type=int,choices=PROBE_CREATURES,
@@ -512,7 +567,18 @@ if __name__=='__main__':
     creatures=(args.creature,) if args.creature is not None else (205,209)
     if args.arrow and (args.movement or args.matrix or args.creature not in (None,162)):
         raise SystemExit('arrow probe selects skeleton162 and excludes movement/matrix')
-    if args.corpse_frames:
+    if args.spell_matrix:
+        if args.creature != 193 or args.spell or args.arrow or args.contract or args.movement or args.matrix or args.corpse_frames:raise SystemExit('spell matrix requires beholder193 only')
+        result=dict(cases=[probe_spell(193,d,c) for d,c in [(32,'none'),(64,'none'),(128,'none'),(512,'none'),(288,'removed'),(288,'dead'),(288,'other-field'),(288,'move-side'),(288,'walk-away')]])
+        if any('error' in x for x in result['cases']):result['error']='spell case failure'
+    elif args.spell:
+        if args.creature not in (176,193) or args.arrow or args.contract or args.movement or args.matrix or args.corpse_frames:
+            raise SystemExit('spell requires caster176 or193 only')
+        result=probe_spell(args.creature,args.arrow_distance,args.arrow_change)
+    elif args.contract:
+        if args.creature is None or args.arrow or args.movement or args.matrix or args.corpse_frames:raise SystemExit('contract requires one species only')
+        result=probe_contract(args.creature)
+    elif args.corpse_frames:
         if args.arrow or args.movement or args.matrix:
             raise SystemExit('corpse frame probe excludes other modes')
         result=dict(corpses=[probe_corpse_frames(kind) for kind in

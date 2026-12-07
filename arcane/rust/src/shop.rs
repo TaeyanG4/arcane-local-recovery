@@ -136,12 +136,15 @@ pub struct SellControl {
     pub npc: u32,
 }
 pub fn sell_control(c: &SellControl) -> Result<Vec<u8>> {
-    sale_control(c, false)
+    sale_control(c, 2)
 }
 pub fn loot_sell_control(c: &SellControl) -> Result<Vec<u8>> {
-    sale_control(c, true)
+    sale_control(c, 4)
 }
-fn sale_control(c: &SellControl, loot: bool) -> Result<Vec<u8>> {
+pub fn equipment_sell_control(c: &SellControl) -> Result<Vec<u8>> {
+    sale_control(c, 5)
+}
+fn sale_control(c: &SellControl, version: u16) -> Result<Vec<u8>> {
     c.wallet.validate()?;
     if !(1..=3).contains(&c.kind)
         || !(1..=INT_MAX).contains(&c.epoch)
@@ -150,15 +153,17 @@ fn sale_control(c: &SellControl, loot: bool) -> Result<Vec<u8>> {
         return Err(Error("invalid sell control state"));
     }
     let open = c.kind == 1;
-    let mut out = c
-        .wallet
-        .prefix(if loot { 4 } else { 2 }, c.kind, if open { 3 } else { 2 });
+    let mut out = c.wallet.prefix(version, c.kind, if open { 3 } else { 2 });
     for value in [
         c.epoch,
         c.npc,
         0,
-        if loot { 4 } else { POLICY },
-        if open && !loot { MEAT_SELL_PRICE } else { 0 },
+        u32::from(version),
+        if open && version == 2 {
+            MEAT_SELL_PRICE
+        } else {
+            0
+        },
         u32::from(open),
     ] {
         out.extend(value.to_le_bytes());

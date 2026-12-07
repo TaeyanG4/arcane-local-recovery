@@ -1,4 +1,4 @@
-"""Version 1.0.0: restore native drag origin after a quantity-dialog pickup.
+"""Version 1.1.0: restore native drag origin after a quantity-dialog pickup.
 
 Original429d10 stores container0/1/2 and slot in UI+f4/f8. Event20's whole
 object branch leaves those fields stale. Infer them only from the local
@@ -21,8 +21,14 @@ def emit_pickup_context(a):
     a.branch('0f 84', 'pickup_done')
     a.emit('8b 87 48 00 00 00 3b 05 10 35 53 00')
     a.branch('0f 85', 'pickup_done')
+    # A partial pickup owns no container: UI+12f0 retains the real source.
+    # Prefer that pointer only while a cursor object exists.
     a.emit('8b 9e e8 12 00 00 85 db')
     a.branch('0f 84', 'pickup_done')
+    a.emit('8b 86 f0 12 00 00 85 c0')
+    a.branch('0f 84', 'pickup_source_ready')
+    a.emit('89 c3')
+    a.label('pickup_source_ready')
     for container, owner, array, size in ((0,0x4048,0x40c8,42),
                                          (1,0x4130,0x41b0,18),
                                          (2,0x4218,0x4298,21)):

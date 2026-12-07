@@ -1,6 +1,6 @@
 """Bounded original event-59 / KNOW_SWORD (18) probe in isolated memory.
 
-Version: 1.1.0. Sword and Axe growth. No GUI, real save, or host network.
+Version: 1.7.0. Sword, Axe, Blunt, Spear, Bow and Atshu utility and Pashat magic growth. No GUI, real save, or host network.
 """
 import argparse
 import hashlib
@@ -133,53 +133,67 @@ def main():
                      ensure_ascii=False, indent=2))
 
 
-def axe_growth(output):
+def melee_growth(output, knowledge):
     """Native event59 growth/caps; explicit fixtures are not earned gameplay."""
     from probe_skill_integration import cat_growth_model
+    specialist,coefficients,dominant,label = {
+        10:(4,[4,0,0,6],3,'martial'),2:(5,[1,3,6,0],2,'atshu-spell'),13:(4,[0,3,5,2],2,'pashat-spell'),4:(6,[7,0,0,3],0,'axe'), 5:(1,[6,1,0,3],0,'blunt'),
+        15:(7,[3,0,0,7],3,'spear'),6:(2,[4,3,0,3],0,'bow')}[knowledge]
     output.mkdir(parents=True, exist_ok=False)
     rows = []
     for race in range(11):
-        cap = 100 if race == 6 else 50
+        cap = 100 if race == specialist else 50
         for stats in ([15,16,17,18], [90,90,90,79], [90,90,90,80], [99,99,99,52]):
             for level in (1,cap-1,cap):
                 ch = NativeProtocolTests().character()
                 ch['appearance'][:4] = stats
                 ch['appearance'][10] = race
                 ch['knowledge_xp'] = [TABLE[1][0]] * 21
-                ch['knowledge_xp'][4] = TABLE[level][0]
+                ch['knowledge_xp'][knowledge] = TABLE[level][0]
                 c,ch = prepared(ch)
                 budget = Budget(c)
                 p = c.actor; identity = ch['object_id']
                 before = base_points(c)
                 target_level = min(level+1,cap)
                 xp = TABLE[target_level][0]
-                c.dispatch(identity,[event(identity,0x59,struct.pack('<BI',4,xp))])
-                expected = before if level==cap else cat_growth_model(before,[7,0,0,3],0)[0]
+                c.dispatch(identity,[event(identity,0x59,struct.pack('<BI',knowledge,xp))])
+                expected = before if level==cap else cat_growth_model(before,coefficients,dominant)[0]
                 after = base_points(c)
                 assert after == expected,(race,stats,level,before,after,expected)
-                assert c.get(p+0x4620+4*4) == target_level
-                c.dispatch(identity,[event(identity,0x59,struct.pack('<BI',4,xp))])
+                assert c.get(p+0x4620+knowledge*4) == target_level
+                c.dispatch(identity,[event(identity,0x59,struct.pack('<BI',knowledge,xp))])
                 assert base_points(c) == after
                 wire = c.write_actor(); fresh,_ = prepared(ch,wire)
                 assert fresh.write_actor()==wire and base_points(fresh)==after
                 assert not budget.faults
                 rows.append(dict(race=race,cap=cap,stats=stats,level=level,
                                  before=before,after=after,full_exact=True,duplicate_stable=True))
-    result=dict(version='1.1.0',knowledge=4,coefficients=[7,0,0,3],
-                specialist_race=6,source_exe_sha256=hashlib.sha256(EXE.read_bytes()).hexdigest(),
+    result=dict(version='1.7.0',knowledge=knowledge,coefficients=coefficients,dominant=dominant,
+                specialist_race=specialist,source_exe_sha256=hashlib.sha256(EXE.read_bytes()).hexdigest(),
                 cases=rows)
-    (output/'axe-growth.json').write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
-    print(json.dumps(dict(passed=True,cases=len(rows),knowledge=4)))
+    (output/(label+'-growth.json')).write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
+    print(json.dumps(dict(passed=True,cases=len(rows),knowledge=knowledge)))
+
+
+def axe_growth(output):
+    return melee_growth(output,4)
 
 
 if __name__ == "__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--axe',action='store_true')
+    parser.add_argument('--blunt',action='store_true')
+    parser.add_argument('--spear',action='store_true')
+    parser.add_argument('--bow',action='store_true')
+    parser.add_argument('--atshu-spell',action='store_true')
+    parser.add_argument('--pashat-spell',action='store_true')
+    parser.add_argument('--martial',action='store_true')
     parser.add_argument('--output',type=Path)
     args=parser.parse_args()
-    if args.axe:
-        if args.output is None:parser.error('--axe requires a new --output directory')
-        axe_growth(args.output)
+    if args.axe or args.blunt or args.spear or args.bow or args.atshu_spell or args.pashat_spell or args.martial:
+        if sum((args.axe,args.blunt,args.spear,args.bow,args.atshu_spell,args.pashat_spell,args.martial))>1:parser.error('choose one growth family')
+        if args.output is None:parser.error('growth matrix requires a new --output directory')
+        melee_growth(args.output,10 if args.martial else 13 if args.pashat_spell else 2 if args.atshu_spell else 6 if args.bow else 15 if args.spear else 5 if args.blunt else 4)
     else:
         if args.output is not None:parser.error('--output is currently for --axe')
         main()

@@ -1,4 +1,4 @@
-"""Version 1.2.0: maximum-HP display feature and legacy launcher supervision."""
+"""Version 1.7.0: bank runtime gate and legacy launcher supervision."""
 from contextlib import ExitStack, redirect_stdout
 import io
 import json
@@ -35,13 +35,13 @@ class LauncherTests(unittest.TestCase):
         self.stack.enter_context(patch.object(launch_local, 'ROOT', self.root))
         self.stack.enter_context(patch.object(sys, 'argv', ['launcher']))
         for name in ('verify_input_patch', 'verify_dialog_patch', 'verify_native_off',
-                     'verify_arrival_off', 'verify_shop_patch', 'verify_shop_off', 'verify_sell_patch', 'verify_potion_patch', 'verify_position_patch', 'verify_projectile_patch', 'verify_arrow_patch', 'verify_loot_shop_patch', 'verify_vitals_patch'):
+                     'verify_arrival_off', 'verify_shop_patch', 'verify_shop_off', 'verify_sell_patch', 'verify_potion_patch', 'verify_position_patch', 'verify_projectile_patch', 'verify_arrow_patch', 'verify_loot_shop_patch', 'verify_vitals_patch', 'verify_equipment_sale_patch', 'verify_frontier_patch', 'verify_infected_patch', 'verify_casters_patch','verify_pashat_patch','verify_ice_patch','verify_bank_patch'):
             self.stack.enter_context(patch.object(launch_local, name))
         self.build = self.stack.enter_context(patch.object(launch_local, 'build_server', return_value='server.exe'))
         self.image = self.stack.enter_context(patch.object(launch_local, 'verify_windows_image'))
         self.server_type = self.stack.enter_context(patch.object(launch_local, 'RustServer'))
         self.server = self.server_type.return_value.__enter__.return_value
-        self.server.ready = {'client_features': dict(dialogue=True, arrival=True, shop=True, sell=True, potions=True, positions=True, projectiles=True, arrows=True, loot_shop=True, regional=True, vitals=True)}
+        self.server.ready = {'client_features': dict(dialogue=True, arrival=True, shop=True, sell=True, potions=True, positions=True, projectiles=True, arrows=True, loot_shop=True, regional=True, vitals=True,archery=True,stack_transfers=True,power_armor=True,detect_enemy=True,equipment_sale=True,sight=True,mobility=True,frontier=True,infected=True,casters=True,pashat=True,ice=True,bank=True)}
         self.server.ready['startup'] = {'migration': {'to_version': 13}}
         self.server.path = self.root/'saves/arcane.sqlite3'
         self.server.backup = self.root/'backup.sqlite3'
@@ -55,7 +55,7 @@ class LauncherTests(unittest.TestCase):
         self.client.poll.return_value = 0
 
     def test_normal_exit_and_all_supported_rollback_modes(self):
-        for flag, level in ((None, 11), ('--vitals-off', 10), ('--regional-off', 9), ('--loot-shop-off', 8), ('--arrows-off', 7), ('--projectiles-off', 6), ('--positions-off', 5), ('--mp-shop-off', 4), ('--sell-off', 3), ('--shop-off', 2),
+        for flag, level in ((None, 18), ('--bank-off',17), ('--ice-off',16), ('--pashat-off',15), ('--casters-off',14), ('--infected-off',13), ('--frontier-off',12), ('--equipment-sale-off',11), ('--vitals-off', 10), ('--regional-off', 9), ('--loot-shop-off', 8), ('--arrows-off', 7), ('--projectiles-off', 6), ('--positions-off', 5), ('--mp-shop-off', 4), ('--sell-off', 3), ('--shop-off', 2),
                             ('--arrival-off', 1), ('--native-off', 0)):
             with self.subTest(flag=flag):
                 sys.argv = ['launcher'] + ([flag] if flag else [])
@@ -68,7 +68,14 @@ class LauncherTests(unittest.TestCase):
                 if level>=8: self.server.ready['client_features']['arrows']=True
                 if level>=9: self.server.ready['client_features']['loot_shop']=True
                 if level>=10: self.server.ready['client_features']['regional']=True
-                if level>=11: self.server.ready['client_features']['vitals']=True
+                if level>=11: self.server.ready['client_features'].update(vitals=True,archery=True,stack_transfers=True,power_armor=True,detect_enemy=True)
+                if level>=12: self.server.ready['client_features'].update(equipment_sale=True,sight=True,mobility=True)
+                if level>=13: self.server.ready['client_features'].update(frontier=True)
+                if level>=14: self.server.ready['client_features'].update(infected=True)
+                if level>=15: self.server.ready['client_features'].update(casters=True)
+                if level>=16: self.server.ready['client_features'].update(pashat=True)
+                if level>=17: self.server.ready['client_features'].update(ice=True)
+                if level>=18: self.server.ready['client_features'].update(bank=True)
                 self.assertEqual(launch_local.main(), 0)
                 self.spawn.assert_called_with([str(self.root/'runtime/ArcaneLocal.exe'),
                     'online', '127.0.0.1'], cwd=self.root/'runtime')

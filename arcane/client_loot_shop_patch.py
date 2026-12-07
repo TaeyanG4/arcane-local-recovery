@@ -1,4 +1,4 @@
-"""Version 1.3.0: route SHOP v4 by native actor definition, not motion.
+"""Version 1.6.0: route SHOP v4 by native actor definition, not motion.
 
 The original bag selection, price renderer and sale writer remain native.
 This candidate adds a guarded James sale for one bone or Acheron trophy.
@@ -26,8 +26,8 @@ ARROW=arrow.arrow_code()[1]
 POTION=potion.potion_code()[1]
 
 
-def loot_code(*,regional=False):
-    core,labels=sell.sell_code(base=CODE_VA+CORE_OFFSET,loot=True,regional=regional)
+def loot_code(*,regional=False,frontier=False,infected=False,casters=False):
+    core,labels=sell.sell_code(base=CODE_VA+CORE_OFFSET,loot=True,regional=regional,frontier=frontier,infected=infected,casters=casters)
     a=X86(CODE_VA)
     a.label('bind')
     a.emit('9c 60 8b 50 06');buy._state(a,'3b 15',buy.SESSION);a.branch('0f 85','bind_reset')

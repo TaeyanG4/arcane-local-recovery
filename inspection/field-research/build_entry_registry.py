@@ -2,7 +2,7 @@
 
 This tool reads original assets only. It never runs the game or opens a save DB.
 Run from the project root. --check compares the committed registry without writing.
-Version: 1.6.0; independent outdoor/dungeon/regional navigation evidence profiles.
+Version: 1.7.0; independent outdoor/dungeon/regional navigation evidence profiles.
 """
 
 import argparse
@@ -101,6 +101,10 @@ def build_navigation():
 
 def build_dungeon_navigation():
     return _build_navigation(('OLD',),8,8,'dungeon_ground_static_v1')
+
+
+def build_frontier_navigation():
+    return _build_navigation(('K08','L11'),32,32,'frontier_ground_static_v1')
 
 
 def build_regional_navigation():
@@ -323,11 +327,12 @@ def main():
     mode.add_argument('--portals', action='store_true', help='extract unconditional CEvnt portals')
     mode.add_argument('--navigation', action='store_true', help='build K07/L12 ground navigation cells')
     mode.add_argument('--dungeon-navigation', action='store_true', help='build independently validated OLD fine navigation cells')
+    mode.add_argument('--frontier-navigation',action='store_true',help='build K08/L11 candidate ground navigation; native validation is separate')
     mode.add_argument('--regional-navigation', action='store_true', help='build I08/I09 candidate ground navigation cells; native validation is separate')
     parser.add_argument('--output', type=Path, default=OUTPUT)
     args = parser.parse_args()
-    rendered = json.dumps(build_regional_navigation() if args.regional_navigation else build_dungeon_navigation() if args.dungeon_navigation else build_navigation() if args.navigation else build_portals() if args.portals else build_edges() if args.edges else build(), ensure_ascii=False,
-                          indent=None if args.edges or args.navigation or args.dungeon_navigation or args.regional_navigation else 2) + '\n'
+    rendered = json.dumps(build_frontier_navigation() if args.frontier_navigation else build_regional_navigation() if args.regional_navigation else build_dungeon_navigation() if args.dungeon_navigation else build_navigation() if args.navigation else build_portals() if args.portals else build_edges() if args.edges else build(), ensure_ascii=False,
+                          indent=None if args.edges or args.navigation or args.dungeon_navigation or args.regional_navigation or args.frontier_navigation else 2) + '\n'
     if args.check:
         if args.output.read_text(encoding='utf-8') != rendered:
             raise SystemExit('registry differs from the original source/probe evidence')

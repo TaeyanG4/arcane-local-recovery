@@ -37,6 +37,14 @@ fn expire_all_locked(
         rules::CAT_ABILITY,
         rules::WOLF_ABILITY,
         rules::DETECT_INFECTION_ABILITY,
+        rules::POWER_ARMOR_ABILITY,
+        rules::POWER_BLADE_ABILITY,
+        rules::DETECT_ENEMY_ABILITY,
+        rules::DAYLIGHT_ABILITY,
+        rules::BAT_ABILITY,
+        rules::TROT_ABILITY,
+        rules::HORSE_ABILITY,
+        rules::MEDITATION_ABILITY,
     ] {
         if let Some(generation) =
             expire_locked(db, owner, ability, now_ms, force.contains(&ability))?
@@ -47,6 +55,14 @@ fn expire_all_locked(
     Ok(expired)
 }
 impl SavedCharacter {
+    /// Native attack adjustment +20; applying it to restored physical damage
+    /// before nutrition is local policy, not the original server formula.
+    pub fn physical_damage(&self, base: u16, now_ms: i64) -> u16 {
+        let active = self.effects.iter().any(|e| e.ability_id == rules::POWER_BLADE_ABILITY
+            && e.state == "ACTIVE" && e.cast_at_epoch_ms <= now_ms
+            && e.last_seen_epoch_ms <= now_ms && now_ms < e.expires_at_epoch_ms);
+        base.saturating_add(if active { rules::POWER_BLADE_BONUS } else { 0 })
+    }
     pub fn effective_strength(&self, now_ms: i64) -> u8 {
         let wolf = self.effects.iter().any(|e| {
             e.ability_id == rules::WOLF_ABILITY
@@ -209,9 +225,27 @@ impl Store {
         now_ms: i64,
         force: &[u32],
     ) -> Result<(SavedCharacter, ExpiredEffects)> {
+        self.complete_travel_consuming_orb(update,now_ms,force,None)
+    }
+    pub fn complete_travel_consuming_orb(
+        &self, update:&SaveUpdate, now_ms:i64, force:&[u32], orb:Option<(u32,u16)>
+    )->Result<(SavedCharacter,ExpiredEffects)> {
         let mut db = self.connect()?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        check_revision(&tx, update.id, update.revision)?;
+        let c=check_revision(&tx, update.id, update.revision)?;
+        if let Some((id,definition))=orb {
+            let spec=rules::return_orb(definition).ok_or(Error("unknown return orb"))?;
+            let item=c.actor.items.as_ref().and_then(|v|v.iter().find(|i|i.wire_id==id))
+                .ok_or(Error("return orb missing"))?;
+            if c.actor.hp==0 || item.definition_id!=definition || !matches!(item.container,0|2)
+                || item.quantity==0 || update.map!=spec.map || [update.x,update.y,update.z]!=spec.point
+            {return Err(Error("invalid return orb commit"));}
+            if item.quantity==1 {
+                tx.execute("DELETE FROM items WHERE wire_id=?1 AND owner_id=?2",params![id,update.id])?;
+            } else {
+                tx.execute("UPDATE items SET quantity=quantity-1 WHERE wire_id=?1 AND owner_id=?2",params![id,update.id])?;
+            }
+        }
         let expired = expire_all_locked(&tx, update.id, now_ms, force)?;
         tx.execute("UPDATE characters SET map=?1,x=?2,y=?3,z=?4,battle_mode=?5,hp=?6,experience=?7,kills=?8 WHERE id=?9",
             params![update.map,update.x,update.y,update.z,update.battle_mode,update.hp,update.experience,update.kills,update.id])?;

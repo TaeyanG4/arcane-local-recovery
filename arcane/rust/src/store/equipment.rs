@@ -1,4 +1,4 @@
-//! One-handed sword purchases. Stock, prices and one copy per definition are
+//! Weapon and armor purchases. Stock, prices and one copy per definition are
 //! local policy. Every item, debit and receipt commits in the same transaction.
 use super::{
     inventory::{allocate, check_revision},
@@ -22,6 +22,89 @@ pub(super) fn granted_color(db: &Connection) -> Result<u8> {
 }
 
 impl Store {
+    pub fn buy_ammunition(
+        &self,
+        owner: u32,
+        revision: i64,
+        npc: u32,
+        request: &str,
+        definition: u16,
+    ) -> Result<(SavedCharacter, Vec<economy::Purchase>)> {
+        let origin =
+            crate::equipment::ammo_origin(definition).ok_or(Error("unsupported ammunition"))?;
+        if request.len() != 32 || !request.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(Error("invalid equipment receipt key"));
+        }
+        let mut db = self.connect()?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let c = check_revision(&tx, owner, revision)?;
+        check_npc(&tx, &c, "M07/yahya", npc)?;
+        if c.actor.battle_mode != 0 || c.actor.hp == 0 {
+            return Err(Error("equipment purchase requires peace mode"));
+        }
+        if c.gold < 20 {
+            return Err(Error("insufficient gold"));
+        }
+        let items = c.actor.items.as_ref().ok_or(Error("missing inventory"))?;
+        let mut remaining = 20u16;
+        let mut purchases = vec![];
+        let mut ids = vec![];
+        let mut stacks: Vec<_> = items
+            .iter()
+            .filter(|i| i.definition_id == definition && i.container == 0)
+            .collect();
+        stacks.sort_by_key(|i| i.slot);
+        for item in stacks {
+            let amount =
+                remaining.min(rules::stack_limit(definition).saturating_sub(item.quantity));
+            if amount == 0 {
+                continue;
+            }
+            let after = item.quantity + amount;
+            tx.execute(
+                "UPDATE items SET quantity=?1 WHERE wire_id=?2",
+                params![after, item.wire_id],
+            )?;
+            purchases.push(economy::Purchase::Refill {
+                wire_id: item.wire_id,
+                before: item.quantity,
+                after,
+            });
+            ids.push(item.wire_id);
+            remaining -= amount;
+            if remaining == 0 {
+                break;
+            }
+        }
+        if remaining > 0 {
+            let slot = (0u8..42)
+                .find(|s| !items.iter().any(|i| i.container == 0 && i.slot == *s))
+                .ok_or(Error("bag is full"))?;
+            let id = allocate(&tx)?;
+            let origin = format!("{origin}@{id}");
+            tx.execute("INSERT INTO items(wire_id,owner_id,definition_id,quantity,container,slot,color,origin_key) VALUES(?1,?2,?3,?4,0,?5,255,?6)",params![id,owner,definition,remaining,slot,origin])?;
+            purchases.push(economy::Purchase::New {
+                item: Item {
+                    wire_id: id,
+                    definition_id: definition,
+                    quantity: remaining,
+                    container: 0,
+                    slot,
+                    color: 255,
+                    germ: None,
+                },
+            });
+            ids.push(id);
+        }
+        let output =
+            serde_json::to_string(&ids).map_err(|_| Error("cannot encode ammunition receipt"))?;
+        tx.execute("INSERT INTO trade_receipts(request_key,owner_id,npc_key,verb,definition_id,quantity,unit_price,gold_delta,input_item_ids,output_item_ids) VALUES(?1,?2,'M07/yahya','buy',?3,20,1,-20,'[]',?4)",params![request,owner,definition,output])?;
+        tx.execute("UPDATE characters SET gold=gold-20 WHERE id=?1", [owner])?;
+        inventory::bump(&tx, owner)?;
+        let c = load(&tx, owner)?.ok_or(Error("missing character"))?;
+        tx.commit()?;
+        Ok((c, purchases))
+    }
     pub fn buy_stiletto(
         &self,
         owner: u32,
@@ -126,6 +209,18 @@ impl Store {
                 .is_some_and(|w| w.knowledge == rules::AXE_ID)
             {
                 "axe already owned"
+            } else if crate::equipment::weapon(definition)
+                .is_some_and(|w| w.knowledge == rules::BLUNT_ID)
+            {
+                "blunt already owned"
+            } else if crate::equipment::weapon(definition)
+                .is_some_and(|w| w.knowledge == rules::SPEAR_ID)
+            {
+                "spear already owned"
+            } else if crate::equipment::weapon(definition)
+                .is_some_and(|w| w.knowledge == rules::BOW_ID)
+            {
+                "bow already owned"
             } else {
                 "sword already owned"
             }));

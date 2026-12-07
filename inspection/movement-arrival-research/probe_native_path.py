@@ -3,7 +3,7 @@
 Default runs a terrain-only actor fixture. --connected attempts original
 outbound packet setup and fails closed at its first missing OS dependency.
 No game process, window, save, or host network is used.
-Version: 2.4.0 (selected original map and observed path-search footprint).
+Version: 2.5.1 (selected original map and observed path-search footprint).
 """
 import json
 import hashlib
@@ -23,7 +23,7 @@ from native_codec import ARC, BUF, OBJ, NativeCodec
 from probe_native_raster import RasterProbe
 from probe_skill_integration import SkillCodec
 from test_native_protocol import NativeProtocolTests
-from world_protocol import serialize_player
+from world_protocol import serialize_player,event
 
 
 def main():
@@ -51,6 +51,9 @@ def main():
         return values
     start_x,start_y=coordinate_arg('--start',(4208,3696))
     goal_x,goal_y=coordinate_arg('--goal',(start_x,start_y) if scenario=='zero' else (4272,3760))
+    mobility_arg=next((a for a in sys.argv[1:] if a.startswith("--mobility=")),None)
+    mobility=mobility_arg.split("=",1)[1] if mobility_arg else None
+    if mobility not in (None,"none","trot","horse","both","remove"):raise ValueError("unsupported mobility fixture")
     connected_mode = "--connected" in sys.argv
     flag_arg = next((arg for arg in sys.argv[1:] if arg.startswith("--npc-flag=")), None)
     npc_flag = int(flag_arg.split("=", 1)[1]) if flag_arg else 1
@@ -92,6 +95,7 @@ def main():
                             if rect[2]>l and rect[0]<r and rect[3]>t and rect[1]<b]
         for rect in proxy_rectangles:
             probe.call(0x45a350, probe.raster, (*rect, 0, 60, 4))
+    if mobility is not None and not (full_reader and connected_mode and output_path):raise ValueError("mobility requires connected full reader and new output")
     full_wire = None
     if full_reader:
         actor = c.construct()
@@ -397,6 +401,13 @@ def main():
               "sprite_source": "runtime/sprite/amrAMale_stop.spr",
               "sprite_frame_at": hex(frame_at), "relative_rect": relative_rect,
               "height": height, "flags": flags}
+    result["mobility"]=mobility
+    if mobility is not None:
+        c.local_owner(1000007)
+        selected=[] if mobility=="none" else [1021] if mobility=="trot" else [1273] if mobility=="horse" else [1021,1273]
+        for ability in selected:c.dispatch(1000007,[event(1000007,0x1c,struct.pack("<II",ability,1000007))])
+        c.reading=False
+        result["native_speed_start"]=c.call(0x483400,actor)
     ticks = []
     arrival_tick = None
     arrival_state = None
@@ -415,6 +426,10 @@ def main():
             "queued_actions": c.get(actor + 0x3ca0)}
         for tick in range(32 if scenario in ("cancel", "collision") else 512):
             current_tick = tick + 1
+            if mobility=="remove" and current_tick==5:
+                for ability in selected:c.dispatch(1000007,[event(1000007,0x1d,struct.pack("<II",ability,1000007))])
+                c.reading=False
+                result["native_speed_after_remove"]=c.call(0x483400,actor)
             if enclosing:
                 current_phase = "enclosing_actor_update"
                 probe.call(0x484b00, actor, (0,))

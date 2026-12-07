@@ -44,6 +44,7 @@ pub(super) fn load(db: &Connection, owner: u32) -> Result<Option<world::Nutritio
     if !enabled(db)? {
         return Ok(None);
     }
+    let (typhoid,poisoned)=ailments::flags(db,owner)?;
     let n = db.query_row(
         "SELECT pp,food_poisoned FROM character_nutrition WHERE owner_id=?1",
         [owner],
@@ -51,9 +52,11 @@ pub(super) fn load(db: &Connection, owner: u32) -> Result<Option<world::Nutritio
             Ok(world::Nutrition {
                 pp: r.get(0)?,
                 food_poisoned: r.get(1)?,
+                typhoid, poisoned,
             })
         },
     )?;
+    if n.food_poisoned && n.typhoid {return Err(Error("conflicting saved diseases"));}
     if n.pp > maximum(db, owner)? {
         return Err(Error("saved PP exceeds maximum"));
     }
@@ -80,7 +83,7 @@ pub(super) fn melee_damage(db: &Connection, c: &SavedCharacter, damage: u16) -> 
         "UPDATE character_nutrition SET pp=MAX(0,pp-1) WHERE owner_id=?1",
         [c.actor.id],
     )?;
-    Ok(if n.pp == 0 || n.food_poisoned {
+    Ok(if n.pp == 0 || n.disease().is_some() {
         (damage / 2).max(1)
     } else {
         damage
@@ -138,10 +141,8 @@ impl Store {
                 [r.wire_id],
             )?;
         }
-        tx.execute(
-            "UPDATE character_nutrition SET food_poisoned=0 WHERE owner_id=?1",
-            [r.owner],
-        )?;
+        if ailments::enabled(&tx)? { ailments::change(&tx,r.owner,492,false,r.epoch_ms)?; }
+        else { tx.execute("UPDATE character_nutrition SET food_poisoned=0 WHERE owner_id=?1",[r.owner])?; }
         bump(&tx, r.owner)?;
         let c = super::load(&tx, r.owner)?.ok_or(Error("missing character"))?;
         tx.commit()?;
@@ -202,6 +203,7 @@ impl Store {
             params![r.wire_id, r.owner],
         )?;
         tx.execute("UPDATE character_nutrition SET pp=?1,food_poisoned=?2,last_meal_epoch_ms=?3 WHERE owner_id=?4", params![n.pp.saturating_add(28).min(maximum),n.food_poisoned || item.germ.is_some(),r.epoch_ms,r.owner])?;
+        if item.germ.is_some() && ailments::enabled(&tx)? { ailments::change(&tx,r.owner,492,true,r.epoch_ms)?; }
         bump(&tx, r.owner)?;
         let result = super::load(&tx, r.owner)?.ok_or(Error("missing character"))?;
         tx.commit()?;

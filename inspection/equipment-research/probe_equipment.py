@@ -1,4 +1,4 @@
-"""Version 1.1.0: isolated equipment/clothing moves; never starts the game GUI."""
+"""Version 1.3.0: extend original wearables to twelve ordinary heavy armors."""
 import argparse
 import json
 import hashlib
@@ -423,8 +423,12 @@ def main():
     print(json.dumps(result, ensure_ascii=False, indent=2))
 
 
+ARMOR_PROGRESSION = (82, 87, 88, 93, 94, 99, 100)
+HEAVY_ARMOR = (83,84,85,89,90,91,95,96,97,101,102,103)
+
+
 def wearable_probe(definition, sex, output):
-    """Original starter clothing and the first leather set, in fresh memory.
+    """Original starter clothing and three armor tiers, in fresh memory.
 
     Server-authoritative move events test representation, not legal placement.
     The separate original requirement call and resource slots provide that
@@ -440,12 +444,17 @@ def wearable_probe(definition, sex, output):
                if len(r) == 3 and r[0]['value'] == '#define'}
     rows = [r for r in tokenize(entries['property.inc']['raw'])
             if len(r) == 79 and symbols.get(r[0]['value']) == str(definition)]
-    if len(rows) != 1 or definition not in (81, 86, 92, 98, 105, 106, 108):
+    if len(rows) != 1 or definition not in (81, 86, 92, 98, 105, 106, 108) + ARMOR_PROGRESSION + HEAVY_ARMOR:
         raise ValueError("unsupported wearable probe")
     row = rows[0]
     required = int(row[26]['value'])
     slot = int(symbols[row[50]['value']])
     exclusion = None if row[51]['value'] == '=' else int(symbols[row[51]['value']])
+    if definition in ARMOR_PROGRESSION + HEAVY_ARMOR:
+        expected_slot = {82:15, 87:4, 88:4, 93:3, 94:3, 99:8, 100:8,
+            83:15,84:15,85:15,89:4,90:4,91:4,95:3,96:3,97:3,101:8,102:8,103:8}[definition]
+        assert [row[i]['value'] for i in (43,44,47)] == ['=', '1', 'IK_ARMOR']
+        assert slot == expected_slot and exclusion == (9 if slot == 3 else None)
     ch = NativeProtocolTests().character(sex=sex)
     ch['appearance'][0] = max(required, 15)
     c, _, player, _, _, _, ui, bag, quick, eq = fixture(serialize_player(ch))
@@ -455,8 +464,9 @@ def wearable_probe(definition, sex, output):
     c.call(0x481970, OBJ)
     assert c.get(0x1300000 + definition * 336 + 0x128) == slot
     assert c.get(0x1300000 + definition * 336 + 0xc8) == required
-    result = dict(version='1.1.0', definition=definition, sex=sex, name=row[1]['value'],
+    result = dict(version='1.3.0', definition=definition, sex=sex, name=row[1]['value'],
                   strength=required, slot=slot, excluded_slot=exclusion,
+                  original_price=int(row[23]['value']),
                   provenance=provenance(sha, 'property.inc', entries['property.inc'], row),
                   states={}, requirements=[])
     starter = definition in (105, 106, 108)
@@ -531,15 +541,19 @@ def wearable_probe(definition, sex, output):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--wearables', action='store_true')
+    parser.add_argument('--armor-progression', action='store_true')
+    parser.add_argument('--heavy-armor', action='store_true')
     parser.add_argument('--output', type=Path)
     args = parser.parse_args()
-    if args.wearables:
+    if args.wearables or args.armor_progression or args.heavy_armor:
+        if sum((args.wearables,args.armor_progression,args.heavy_armor)) != 1:
+            parser.error('choose one wearable group')
         if args.output is None:
             parser.error('--wearables requires a new --output directory')
         args.output.mkdir(parents=True, exist_ok=False)
         results = []
         for sex in (0, 1):
-            for definition in (105, 106, 108, 81, 86, 92, 98):
+            for definition in (HEAVY_ARMOR if args.heavy_armor else ARMOR_PROGRESSION if args.armor_progression else (105, 106, 108, 81, 86, 92, 98)):
                 destination = args.output / f'{sex}-{definition}'
                 destination.mkdir()
                 result = wearable_probe(definition, sex, destination)

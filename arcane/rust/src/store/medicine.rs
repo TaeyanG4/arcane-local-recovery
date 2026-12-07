@@ -76,6 +76,7 @@ fn validate(db: &Connection, r: &MedicineUse) -> Result<SavedCharacter> {
         return Err(Error("Medicine requires schema11"));
     }
     let required = rules::medicine_requirement(r.ability)?;
+    if matches!(r.ability,1203|1204) { ailments::clock(db,r.owner,r.epoch_ms)?; }
     if r.epoch_ms < 0 {
         return Err(Error("invalid Medicine clock"));
     }
@@ -123,6 +124,12 @@ fn validate(db: &Connection, r: &MedicineUse) -> Result<SavedCharacter> {
             if c.actor.hp >= c.maximum_hp() {
                 return Err(Error("HP already full"));
             }
+        }
+        rules::CURE_DISEASE_ABILITY | rules::CURE_POISON_ABILITY => {
+            if r.target != Some(c.actor.object_id) { return Err(Error("cure supports self only")); }
+            let n=c.actor.nutrition.as_ref().ok_or(Error("missing nutrition"))?;
+            if r.ability==1203 && n.disease().is_none() {return Err(Error("not diseased"));}
+            if r.ability==1204 && !n.poisoned {return Err(Error("not poisoned"));}
         }
         _ => unreachable!("validated Medicine ability"),
     }
@@ -199,6 +206,10 @@ impl Store {
                 let max_hp = c.maximum_hp();
                 hp = hp.saturating_add(max_hp.div_ceil(10)).min(max_hp);
                 3
+            }
+            rules::CURE_DISEASE_ABILITY | rules::CURE_POISON_ABILITY => {
+                ailments::cure(&tx,&c,r.ability==1203,r.epoch_ms)?;
+                if r.ability==1203 {4} else {5}
             }
             _ => unreachable!("validated Medicine ability"),
         };

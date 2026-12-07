@@ -52,8 +52,23 @@ impl Server {
             .map_err(|_| Error("cannot inspect listener"))?
             .port();
         let (store, startup) = if config.is_some() {
-            let store = if config.as_ref().is_some_and(|c| c.features.regional) {
-                Store::open_armor(save)?
+            let store = if config.as_ref().is_some_and(|c| c.features.bank) { Store::open_bank(save)? }
+            else if config.as_ref().is_some_and(|c| c.features.ice) { Store::open_ice(save)? }
+            else if config.as_ref().is_some_and(|c| c.features.casters) { Store::open_power_blade(save)? }
+            else if config.as_ref().is_some_and(|c| c.features.infected) {
+                Store::open_infected(save)?
+            } else if config.as_ref().is_some_and(|c| c.features.frontier) {
+                Store::open_ailments(save)?
+            } else if config.as_ref().is_some_and(|c| c.features.mobility) {
+                Store::open_mobility(save)?
+            } else if config.as_ref().is_some_and(|c| c.features.sight) {
+                Store::open_sight(save)?
+            } else if config.as_ref().is_some_and(|c| c.features.detect_enemy) {
+                Store::open_scouting(save)?
+            } else if config.as_ref().is_some_and(|c| c.features.power_armor) {
+                Store::open_buffs(save)?
+            } else if config.as_ref().is_some_and(|c| c.features.regional) {
+                Store::open_debuffs(save)?
             } else if config.as_ref().is_some_and(|c| c.features.arrows) {
                 Store::open_nutrition(save)?
             } else {
@@ -375,7 +390,21 @@ fn run_session(
                     )?;
                     world.configure_loot_shop(config.features.loot_shop)?;
                     world.configure_regional(config.features.regional)?;
+                    world.configure_frontier(config.features.frontier)?;
+                    world.configure_infected(config.features.infected)?;
+                    world.configure_casters(config.features.casters)?;
+                    world.configure_pashat(config.features.pashat)?;
+                    world.configure_ice(config.features.ice)?;
+                    world.configure_bank(config.features.bank)?;
+                    world.configure_return_orbs(config.features.pashat)?;
+                    world.configure_martial_growth(config.features.pashat)?;
+                    world.configure_higher_potions(config.features.pashat)?;
                     world.configure_vitals(config.features.vitals)?;
+                    world.configure_archery(config.features.archery)?;
+                    world.configure_stack_transfers(config.features.stack_transfers)?;
+                    world.configure_equipment_sale(config.features.equipment_sale)?;
+                    world.configure_sight(config.features.sight)?;
+                    world.configure_mobility(config.features.mobility)?;
                     let entry = world.enter(clock(started)?)?;
                     active = Some(SessionWorld {
                         world,

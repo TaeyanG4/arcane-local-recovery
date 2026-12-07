@@ -1,3 +1,4 @@
+//! Version 0.34.0: opt-in bank storage and schema31 migration.
 //! Explicit-path, no-network world migration fixture. Use disposable saves.
 use arcane_server::{
     Error, Result,
@@ -101,11 +102,41 @@ fn run() -> Result<()> {
     let mut arrows = false;
     let mut loot_shop = false;
     let mut regional = false;
+    let mut frontier = false;
     let mut wearables = false;
     let mut armor = false;
+    let mut tactics = false;
+    let mut debuffs = false;
     let mut vitals = false;
+    let mut archery = false;
+    let mut stack_transfers = false;
+    let mut power_armor = false;
+    let mut sight = false;
+    let mut mobility = false;
+    let mut detect_enemy = false;
+    let mut equipment_sale = false;
+    let mut ailments = false;
+    let mut infected = false;
+    let mut casters = false;
+    let mut pashat = false;
+    let mut ice = false;
+    let mut bank = false;
+    let mut return_orbs = false;
+    let mut higher_potions = false;
+    let mut martial = false;
+    let mut meditation = false;
+    let mut power_blade = false;
     let mut session = 1;
     while let Some(arg) = args.next() {
+        if arg=="--bank" && !bank { bank=true; continue; }
+        if arg == "--debuffs" && !debuffs {
+            debuffs = true;
+            continue;
+        }
+        if arg == "--tactics" && !tactics {
+            tactics = true;
+            continue;
+        }
         if arg == "--creature-vitals" && !vitals {
             vitals = true;
             continue;
@@ -118,6 +149,17 @@ fn run() -> Result<()> {
             wearables = true;
             continue;
         }
+        if arg == "--ice-arrow" && !ice { ice=true; continue; }
+        if arg == "--power-blade" && !power_blade { power_blade=true; continue; }
+        if arg == "--meditation" && !meditation { meditation=true; continue; }
+        if arg=="--martial-growth" && !martial {martial=true;continue;}
+        if arg=="--higher-potions" && !higher_potions {higher_potions=true;continue;}
+        if arg=="--return-orbs" && !return_orbs {return_orbs=true;continue;}
+        if arg=="--pashat-spells" && !pashat {pashat=true;continue;}
+        if arg == "--caster-hunt" && !casters { casters=true; continue; }
+        if arg == "--infected-hunt" && !infected { infected=true; continue; }
+        if arg == "--ailments" && !ailments { ailments=true; continue; }
+        if arg == "--frontier-hunt" && !frontier { frontier = true; continue; }
         if arg == "--regional-hunt" && !regional {
             regional = true;
             continue;
@@ -128,6 +170,34 @@ fn run() -> Result<()> {
         }
         if arg == "--arrow-control" && !arrows {
             arrows = true;
+            continue;
+        }
+        if arg == "--mobility" && !mobility {
+            mobility = true;
+            continue;
+        }
+        if arg == "--sight" && !sight {
+            sight = true;
+            continue;
+        }
+        if arg == "--equipment-sale" && !equipment_sale {
+            equipment_sale = true;
+            continue;
+        }
+        if arg == "--detect-enemy" && !detect_enemy {
+            detect_enemy = true;
+            continue;
+        }
+        if arg == "--power-armor" && !power_armor {
+            power_armor = true;
+            continue;
+        }
+        if arg == "--stack-transfers" && !stack_transfers {
+            stack_transfers = true;
+            continue;
+        }
+        if arg == "--archery" && !archery {
+            archery = true;
             continue;
         }
         if arg == "--projectile-control" && !projectiles {
@@ -193,8 +263,26 @@ fn run() -> Result<()> {
         }
         arcane_server::runtime::validate_regional(&catalog)?;
     }
+    if frontier {
+        if !regional { return Err(Error("frontier hunting requires regional runtime")); }
+        arcane_server::runtime::validate_frontier(&catalog)?;
+    }
     let save = save.ok_or(Error("explicit temporary save path required"))?;
-    let store = if armor {
+    let store = if bank { Store::open_bank(&save)? } else if ice { Store::open_ice(&save)? } else if power_blade { Store::open_power_blade(&save)? } else if meditation { Store::open_meditation(&save)? } else if casters { Store::open_casters(&save)? } else if infected { Store::open_infected(&save)? } else if ailments { Store::open_ailments(&save)? } else if frontier {
+        Store::open_frontier(&save)?
+    } else if mobility {
+        Store::open_mobility(&save)?
+    } else if sight {
+        Store::open_sight(&save)?
+    } else if detect_enemy {
+        Store::open_scouting(&save)?
+    } else if power_armor {
+        Store::open_buffs(&save)?
+    } else if debuffs {
+        Store::open_debuffs(&save)?
+    } else if tactics {
+        Store::open_tactics(&save)?
+    } else if armor {
         Store::open_armor(&save)?
     } else if wearables {
         Store::open_wearables(&save)?
@@ -216,7 +304,21 @@ fn run() -> Result<()> {
     world.configure_shop(shop, sell, potions, session)?;
     world.configure_loot_shop(loot_shop)?;
     world.configure_regional(regional)?;
+    world.configure_frontier(frontier)?;
+    world.configure_infected(infected)?;
+    world.configure_casters(casters)?;
+    world.configure_pashat(pashat)?;
+    world.configure_ice(ice)?;
+    world.configure_bank(bank)?;
+    world.configure_return_orbs(return_orbs)?;
+    world.configure_martial_growth(martial)?;
+    world.configure_higher_potions(higher_potions)?;
     world.configure_vitals(vitals)?;
+    world.configure_archery(archery)?;
+    world.configure_stack_transfers(stack_transfers)?;
+    world.configure_equipment_sale(equipment_sale)?;
+    world.configure_sight(sight)?;
+    world.configure_mobility(mobility)?;
     if deterministic {
         world.diagnostic_token_source(deterministic_token)?;
         world.diagnostic_request_key_source(deterministic_request_key)?;

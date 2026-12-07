@@ -16,17 +16,27 @@ use std::{
 
 pub const SCHEMA_V7: &str = include_str!("schema_v7.sql");
 pub const SCHEMA_MEDICINE: &str = include_str!("schema_medicine.sql");
+pub const SCHEMA_CASTERS: &str = include_str!("schema_casters.sql");
+pub const SCHEMA_ICE: &str = include_str!("schema_ice.sql");
+pub const SCHEMA_INFECTION: &str = include_str!("schema_infection.sql");
+pub const SCHEMA_AILMENTS: &str = include_str!("schema_ailments.sql");
 pub const SCHEMA_NUTRITION: &str = include_str!("schema_nutrition.sql");
+pub const SCHEMA_TACTICS: &str = include_str!("schema_tactics.sql");
+pub const SCHEMA_DEBUFFS: &str = include_str!("schema_debuffs.sql");
+mod buffs;
 pub mod combat;
 pub mod economy;
 mod effects;
 pub mod equipment;
 mod inventory;
+pub mod bank;
 pub mod journey;
+pub mod ailments;
 pub mod medicine;
 pub mod migration;
 pub mod npcs;
 pub mod nutrition;
+pub mod tactics;
 const TABLES: [&str; 13] = [
     "characters",
     "items",
@@ -76,6 +86,41 @@ pub struct SavedEffect {
     pub last_seen_epoch_ms: i64,
 }
 impl SavedCharacter {
+    pub fn natural_hp_recovery(&self) -> u16 {
+        if !self.native_resources { return 5; }
+        if self.actor.active_effects.iter().any(|e| e.ability_id == rules::MEDITATION_ABILITY) {
+            return rules::meditation_hp_recovery(self.base_levels[3],
+                [self.actor.appearance[8], self.actor.appearance[9]], self.actor.appearance[10]);
+        }
+        rules::natural_hp_recovery(self.base_levels[3],
+            [self.actor.appearance[8], self.actor.appearance[9]])
+    }
+    fn current_physical_stats(&self) -> [u16; 2] {
+        let active = |id| self.actor.active_effects.iter().any(|e| e.ability_id == id);
+        [u16::from(self.base_levels[0]) + u16::from(active(1272)) * 10,
+         u16::from(self.base_levels[1]) + u16::from(active(1270)) * 5]
+    }
+    pub fn maximum_pp(&self) -> Result<u16> {
+        let [strength, dexterity] = self.current_physical_stats();
+        rules::maximum_pp(strength, dexterity)
+    }
+    pub fn natural_pp_recovery(&self) -> Result<u16> {
+        if !self.native_resources { return Ok(0); }
+        let [strength, dexterity] = self.current_physical_stats();
+        rules::natural_pp_recovery(strength, dexterity)
+    }
+    pub fn natural_mp_recovery(&self) -> u16 {
+        if !self.native_resources { return 0; }
+        if self.actor.active_effects.iter().any(|e| e.ability_id == rules::MEDITATION_ABILITY) {
+            return rules::meditation_mp_recovery(self.base_levels[2],
+                [self.actor.appearance[8], self.actor.appearance[9]],
+                self.actor.hp, self.maximum_hp(), self.actor.appearance[10]);
+        }
+        // Currently supported player effects never modify INT.
+        rules::natural_mp_recovery(self.base_levels[2],
+            [self.actor.appearance[8], self.actor.appearance[9]],
+            self.actor.hp, self.maximum_hp())
+    }
     pub fn maximum_hp(&self) -> u16 {
         self.maximum_hp_at_level(self.base_levels[3])
     }
@@ -153,6 +198,44 @@ impl Store {
     pub fn open_armor(path: &Path) -> Result<Self> {
         Self::open_policy(path, Some(17))
     }
+    pub fn open_tactics(path: &Path) -> Result<Self> {
+        Self::open_policy(path, Some(18))
+    }
+    pub fn open_debuffs(path: &Path) -> Result<Self> {
+        Self::open_policy(path, Some(19))
+    }
+    pub fn open_bank(path: &Path) -> Result<Self> { Self::open_policy(path, Some(31)) }
+    pub fn open_ice(path: &Path) -> Result<Self> { Self::open_policy(path, Some(30)) }
+    pub fn open_power_blade(path: &Path) -> Result<Self> { Self::open_policy(path, Some(29)) }
+    pub fn open_meditation(path: &Path) -> Result<Self> { Self::open_policy(path, Some(28)) }
+    pub fn open_casters(path: &Path) -> Result<Self> { Self::open_policy(path, Some(27)) }
+    pub fn open_infected(path: &Path) -> Result<Self> {
+        Self::open_policy(path, Some(26))
+    }
+    pub fn open_ailments(path: &Path) -> Result<Self> {
+        Self::open_policy(path, Some(25))
+    }
+    pub fn open_frontier(path: &Path) -> Result<Self> {
+        Self::open_policy(path, Some(24))
+    }
+    pub fn open_mobility(path: &Path) -> Result<Self> {
+        Self::open_policy(path, Some(23))
+    }
+    pub fn open_sight(path: &Path) -> Result<Self> {
+        Self::open_policy(path, Some(22))
+    }
+    pub fn open_scouting(path: &Path) -> Result<Self> {
+        Self::open_policy(path, Some(21))
+    }
+    pub fn open_buffs(path: &Path) -> Result<Self> {
+        Self::open_policy(path, Some(20))
+    }
+    pub fn tactic_enabled(&self, ability: u32) -> Result<bool> {
+        tactics::ability_enabled(&self.connect()?, ability)
+    }
+    pub fn tactics_enabled(&self) -> Result<bool> {
+        tactics::enabled(&self.connect()?)
+    }
     pub fn armor_enabled(&self) -> Result<bool> {
         let version: u32 = self
             .connect()?
@@ -224,7 +307,7 @@ impl Store {
                 tx.pragma_update(None, "user_version", 7)?;
                 tx.commit()?;
             }
-            7..=17 => {}
+            7..=31 => {}
             _ => return Err(Error("unsupported save schema; migration is not enabled")),
         }
         for table in TABLES {
@@ -253,6 +336,12 @@ impl Store {
         if version >= 12 {
             migration::validate_nutrition_schema(&db)?;
         }
+        if version >= 18 {
+            migration::validate_tactics_schema(&db)?;
+        }
+        if version >= 25 { migration::validate_ailments_schema(&db)?; }
+        if version >= 26 { migration::validate_infection_schema(&db)?; }
+        if version >= 31 { migration::validate_bank_schema(&db)?; }
         db.prepare("SELECT id,slot,name,appearance,map,x,y,z,battle_mode,hp,experience,kills,revision,gold,mp,map_container,map_slot,created_at,updated_at FROM characters")?;
         db.prepare("SELECT wire_id,owner_id,definition_id,quantity,container,slot,color,origin_key FROM items")?;
         Ok(store)
@@ -422,23 +511,50 @@ fn items(db: &Connection, owner: u32, appearance: &[u8; 13]) -> Result<Vec<Item>
             0 => i.slot < 42,
             1 => i.slot < 18,
             2 => i.slot < 21,
+            3 => version >= 31 && i.slot < 42,
             _ => false,
         };
+        let carried_or_bank = matches!(i.container,0|2) || version>=31 && i.container==3;
+        let bag_or_bank = i.container==0 || version>=31 && i.container==3;
         let valid = match i.definition_id {
-            803 | 135 | 2031 | 2054 => i.quantity == 1 && matches!(i.container, 0 | 2),
+            803 | 135 | 2031 | 2054 => i.quantity == 1 && carried_or_bank,
+            2059 => {
+                let version:u32=db.pragma_query_value(None,"user_version",|r|r.get(0))?;
+                version>=27 && i.quantity==1 && carried_or_bank
+            }
+            2030 | 2037 => {
+                ailments::combat_enabled(db)? && i.quantity == 1 && carried_or_bank
+            }
+            2035 | 2061 => {
+                let version: u32 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
+                version >= 24 && i.quantity == 1 && carried_or_bank
+            }
             2033 => {
                 let version: u32 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
-                version >= 13 && i.quantity == 1 && matches!(i.container, 0 | 2)
+                version >= 13 && i.quantity == 1 && carried_or_bank
             }
-            191 | 193 => (1..=5).contains(&i.quantity) && matches!(i.container, 0 | 2),
+            definition if rules::is_potion(definition) => (1..=5).contains(&i.quantity) && carried_or_bank,
+            473 | 482 | 485 | 486 => (1..=20).contains(&i.quantity) && carried_or_bank && i.color==0,
+            70 | 71 => {
+                (1..=rules::stack_limit(i.definition_id)).contains(&i.quantity)
+                    && carried_or_bank
+                    && i.color == 255
+                    && i.wire_id >= 100_000_000
+                    && crate::equipment::ammo_origin(i.definition_id).is_some_and(|base| {
+                        row.origin_key.as_deref() == Some(base)
+                            || row.origin_key.as_deref()
+                                == Some(format!("{base}@{}", i.wire_id).as_str())
+                    })
+            }
+            175 | 192 => { ailments::enabled(db)? && (1..=5).contains(&i.quantity) && carried_or_bank }
             174 => {
                 nutrition::enabled(db)?
                     && (1..=5).contains(&i.quantity)
-                    && matches!(i.container, 0 | 2)
+                    && carried_or_bank
             }
             definition if crate::equipment::starter_clothing(definition) => {
                 i.quantity == 1
-                    && (version >= 15 && i.container == 0
+                    && (version >= 15 && bag_or_bank
                         || i.container == 1
                             && world::equipment_slot(definition).ok() == Some(i.slot))
             }
@@ -447,7 +563,7 @@ fn items(db: &Connection, owner: u32, appearance: &[u8; 13]) -> Result<Vec<Item>
                 version >= 17
                     && i.quantity == 1
                     && i.color == 255
-                    && (i.container == 0 || i.container == 1 && i.slot == spec.slot)
+                    && (bag_or_bank || i.container == 1 && i.slot == spec.slot)
                     && i.wire_id >= 100_000_000
                     && row.origin_key.as_deref() == Some(spec.origin)
             }
@@ -464,7 +580,7 @@ fn items(db: &Connection, owner: u32, appearance: &[u8; 13]) -> Result<Vec<Item>
                 };
                 i.quantity == 1
                     && i.color == if version >= 16 { 255 } else { 5 }
-                    && (i.container == 0 || i.container == 1 && i.slot == slot)
+                    && (bag_or_bank || i.container == 1 && i.slot == slot)
                     && i.wire_id >= 100_000_000
                     && row.origin_key.as_deref() == Some(key)
             }
@@ -495,7 +611,7 @@ fn items(db: &Connection, owner: u32, appearance: &[u8; 13]) -> Result<Vec<Item>
             || i.item.quantity != 1
             || i.origin_key.as_deref() != Some(format!("equipment_{index}").as_str())
             || !(i.item.container == 1 && i.item.slot == world::equipment_slot(definition)?
-                || version >= 15 && index < 3 && i.item.container == 0)
+                || version >= 15 && index < 3 && (i.item.container == 0 || version>=31 && i.item.container==3))
         {
             return Err(Error("invalid starter item"));
         }
@@ -576,10 +692,37 @@ fn load(db: &Connection, id: u32) -> Result<Option<SavedCharacter>> {
     let (map_container, map_slot) = (map.container, map.slot);
     let effects=db.prepare("SELECT * FROM ability_effects WHERE owner_id=?1 AND state='ACTIVE' ORDER BY ability_id")?
         .query_map([id],|r| Ok(SavedEffect { owner_id:r.get("owner_id")?,ability_id:r.get("ability_id")?,generation:r.get("generation")?,state:r.get("state")?,cast_at_epoch_ms:r.get("cast_at_epoch_ms")?,expires_at_epoch_ms:r.get("expires_at_epoch_ms")?,last_seen_epoch_ms:r.get("last_seen_epoch_ms")? }))?.collect::<rusqlite::Result<Vec<_>>>()?;
-    if effects.len() > 3
-        || effects
-            .iter()
-            .any(|e| rules::support_duration_ms(e.ability_id).is_err())
+    if effects.len() > 11
+        || effects.iter().any(|e| {
+            rules::support_duration_ms(e.ability_id).is_err()
+                || (matches!(
+                    e.ability_id,
+                    rules::DAYLIGHT_ABILITY
+                        | rules::BAT_ABILITY
+                        | rules::TROT_ABILITY
+                        | rules::HORSE_ABILITY
+                        | rules::MEDITATION_ABILITY
+                        | rules::POWER_BLADE_ABILITY
+                ) && (version
+                    < rules::self_buff(e.ability_id)
+                        .map(|s| s.schema)
+                        .unwrap_or(u32::MAX)
+                    || e.cast_at_epoch_ms < 0
+                    || e.expires_at_epoch_ms.checked_sub(e.cast_at_epoch_ms)
+                        != rules::support_duration_ms(e.ability_id).ok()
+                    || e.last_seen_epoch_ms < e.cast_at_epoch_ms
+                    || e.last_seen_epoch_ms >= e.expires_at_epoch_ms))
+                || (e.ability_id == rules::DETECT_ENEMY_ABILITY && version < 21)
+                || (matches!(
+                    e.ability_id,
+                    rules::POWER_ARMOR_ABILITY | rules::DETECT_ENEMY_ABILITY
+                ) && (version < 20
+                    || e.cast_at_epoch_ms < 0
+                    || e.expires_at_epoch_ms.checked_sub(e.cast_at_epoch_ms)
+                        != Some(rules::POWER_ARMOR_DURATION_MS)
+                    || e.last_seen_epoch_ms < e.cast_at_epoch_ms
+                    || e.last_seen_epoch_ms >= e.expires_at_epoch_ms))
+        })
     {
         return Err(Error("unsupported saved ability effect"));
     }
@@ -614,6 +757,7 @@ fn load(db: &Connection, id: u32) -> Result<Option<SavedCharacter>> {
         active_effects,
         map_container,
         map_slot,
+        bank: version>=31,
     };
     Ok(Some(SavedCharacter {
         actor,

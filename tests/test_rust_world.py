@@ -1,4 +1,7 @@
-"""World movement, inventory and combat differential tests. Disposable DBs; no GUI."""
+"""Version 1.1.0: world differential tests plus explicit full-HP notice boundary.
+
+Disposable DBs; no GUI. Python v21 keeps its historical potion exception.
+"""
 from contextlib import closing, contextmanager
 import json
 import os
@@ -17,7 +20,7 @@ from arcane.field_catalog import FieldCatalog, FIELD_DIR, TravelError
 from arcane.local_world import LocalWorld
 from arcane.arcane_protocol import cstring
 from arcane.shop_protocol import stock_body
-from arcane.world_protocol import batch, event
+from arcane.world_protocol import batch, event, message
 from test_local_world import APPEARANCE, move_action, target_action
 from test_native_menu import body_request, intent_request
 from test_native_shop import buy_wire
@@ -106,7 +109,7 @@ class RustWorldTests(unittest.TestCase):
             reader.join(timeout=5);p.stdout.close()
             err=p.stderr.read();p.stderr.close();self.assertEqual(p.returncode,0,err)
 
-    def check(self,op,**args):
+    def check(self,op,expected_full_hp_notice=False,**args):
         self.out.clear(); error=None; handled=True
         try:
             if op=='enter':self.world.enter()
@@ -127,8 +130,18 @@ class RustWorldTests(unittest.TestCase):
         except Exception as exc: error=exc
         actual=self.request(dict(op=op,**args))
         if error is not None:
-            self.assertIn('error',actual,str(error));state=actual['state']
+            if expected_full_hp_notice:
+                # Current Rust intentionally reports a harmless no-op instead
+                # of Python v21's exception. Every state/DB comparison below
+                # still applies, including the live menu and item quantities.
+                self.assertEqual(str(error),'생명력이 이미 가득 찼습니다.')
+                self.assertIn('ok',actual);result=actual['ok'];state=result['state']
+                self.assertTrue(result['handled'])
+                self.assertEqual(result['frames'],[message(self.world.player_id,'HP가 가득 차 있어 힐링포션을 사용하지 않았습니다.').hex()])
+            else:
+                self.assertIn('error',actual,str(error));state=actual['state']
         else:
+            self.assertFalse(expected_full_hp_notice,'legacy oracle did not reject a full-HP potion')
             self.assertIn('ok',actual);result=actual['ok'];state=result['state']
             expected = list(self.out)
             if op == 'packet' and len(raw) == 8 and raw[:4] == struct.pack('<I', 0x32c):
@@ -174,7 +187,7 @@ class RustWorldTests(unittest.TestCase):
                 self.assertEqual(row,{k:expected[k] for k in row})
         return actual
 
-    def packet(self,payload):return self.check('packet',hex=payload.hex())
+    def packet(self,payload,**expected):return self.check('packet',hex=payload.hex(),**expected)
     def chat(self,text,opcode=0x320):return self.packet(struct.pack('<I',opcode)+cstring(text))
     def enter(self):self.check('enter');self.packet(READY)
     def arrival(self,x,y,z=0):return self.packet(struct.pack('<Iiii',0x239,x,y,z))
@@ -772,7 +785,7 @@ class RustWorldTests(unittest.TestCase):
             self.assertEqual(self.world.native['intent']['state'],'CANCELLED');self.menu_ack()
             self.menu_open();potion=next(i for i in self.world.character['items'] if i['definition_id']==191)
             # Full HP rejects consumption and leaves the menu untouched.
-            self.assertIn('error',self.packet(target_action(4,potion['wire_id'])))
+            self.assertIn('ok',self.packet(target_action(4,potion['wire_id']),expected_full_hp_notice=True))
             item=next(i for i in self.world.character['items'] if i['definition_id']==803)
             self.packet(pickup(item,self.world.player_id));self.assertIsNone(self.world.native)
             self.packet(struct.pack('<IBII',0x230,0,item['wire_id'],1))
@@ -1028,7 +1041,7 @@ class RustWorldTests(unittest.TestCase):
             self.assertIsNone(self.world.held_item);self.assertEqual(self.world.character['hp'],1)
             self.packet(target_action(4,potion['wire_id']));self.assertEqual(self.world.character['hp'],65)
             self.packet(target_action(4,potion['wire_id']));self.assertEqual(self.world.character['hp'],72)
-            self.assertIn('error',self.packet(target_action(4,potion['wire_id'])))
+            self.assertIn('ok',self.packet(target_action(4,potion['wire_id']),expected_full_hp_notice=True))
             self.packet(pickup(map_item,player));self.packet(target_action(4,map_item['wire_id']))
             self.assertIsNone(self.world.held_item)
             for raw in (pickup(map_item,player)[:-1],place(map_item,0,0,2)+b'\0'):

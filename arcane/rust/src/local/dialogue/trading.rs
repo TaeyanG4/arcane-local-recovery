@@ -65,17 +65,22 @@ pub(in crate::local) fn random_request_key() -> Result<String> {
     getrandom::fill(&mut bytes).map_err(|_| Error("shop entropy unavailable"))?;
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
-fn sell_items(c: &SavedCharacter, loot: bool, regional: bool) -> Eligible {
+fn sell_items(c: &SavedCharacter, loot: bool, regional: bool, frontier: bool, infected: bool, casters: bool, equipment: bool) -> Eligible {
     Eligible(
         c.actor
             .items
             .iter()
             .flatten()
             .filter(|i| {
-                (i.container, i.quantity, i.color) == (0, 1, 0)
-                    && if loot {
+                (i.container, i.quantity, i.color) == (0, 1, if equipment { 255 } else { 0 })
+                    && if equipment {
+                        crate::equipment::sale_price(i.definition_id).is_some()
+                    } else if loot {
                         matches!(i.definition_id, 2031 | 2054)
                             || regional && i.definition_id == 2033
+                            || frontier && matches!(i.definition_id, 2035 | 2061)
+                            || infected && matches!(i.definition_id, 2030 | 2037)
+                            || casters && i.definition_id==2059
                     } else {
                         i.definition_id == 135
                     }
@@ -89,23 +94,33 @@ fn potion_capacity(
     definition: u16,
     gold: u32,
     price: u32,
+    extra_stacks: bool,
 ) -> (u16, Option<u32>) {
     let mut stacks: Vec<_> = items
         .iter()
-        .filter(|i| i.definition_id == definition)
+        .filter(|i| i.definition_id == definition && matches!(i.container, 0 | 2))
         .collect();
     stacks.sort_by_key(|i| (i.container, i.slot, i.wire_id));
     let partial = stacks.iter().find(|i| i.quantity < 5);
-    let mut capacity = partial.map_or(if stacks.is_empty() { 5 } else { 0 }, |i| 5 - i.quantity);
-    if stacks.is_empty() && (0..42).all(|s| items.iter().any(|i| i.container == 0 && i.slot == s)) {
-        capacity = 0;
-    }
+    let free_slot = (0..42).any(|s| !items.iter().any(|i| i.container == 0 && i.slot == s));
+    let capacity = partial.map_or(
+        if (stacks.is_empty() || extra_stacks) && free_slot { 5 } else { 0 },
+        |i| 5 - i.quantity,
+    );
     (
         u32::from(capacity).min(gold / price) as u16,
         partial.map(|i| i.wire_id),
     )
 }
 impl LocalWorld<'_> {
+    pub fn configure_equipment_sale(&mut self, enabled: bool) -> Result<()> {
+        if self.entered || (enabled && (!self.native_loot_shop_enabled || !self.stack_transfers)) {
+            return Err(Error("equipment sale requires modern guarded runtime"));
+        }
+        self.equipment_sale = enabled;
+        Ok(())
+    }
+
     pub fn configure_loot_shop(&mut self, enabled: bool) -> Result<()> {
         if self.entered || (enabled && (!self.native_potions_enabled || !self.arrow_control)) {
             return Err(Error("loot shop requires guarded potion and arrow runtime"));
@@ -251,6 +266,20 @@ impl LocalWorld<'_> {
         out.push(wire);
         Ok(())
     }
+    pub(in crate::local) fn preserve_shop_after_effect_expiry(
+        &mut self, previous: i64, next: i64, menu_epoch: u64, clock: Clock,
+    ) -> bool {
+        let Some(q) = self.shop.as_mut() else { return true; };
+        if q.state == QuoteState::Closed { return true; }
+        if !matches!(q.state, QuoteState::OpenPending | QuoteState::Issued)
+            || q.revision != previous || q.menu_epoch != menu_epoch
+            || clock.monotonic >= q.expires
+        {
+            return false;
+        }
+        q.revision = next;
+        true
+    }
     pub(in crate::local) fn shop_after_character_change(
         &mut self,
         previous_revision: i64,
@@ -261,8 +290,7 @@ impl LocalWorld<'_> {
             return Ok(());
         }
         if let Some(q) = self.shop.as_ref().filter(|q| q.state != QuoteState::Closed) {
-            if self.character.revision != previous_revision
-                || self.character.revision != q.revision
+            if self.character.revision != q.revision
                 || !self
                     .native
                     .as_ref()
@@ -336,13 +364,15 @@ impl LocalWorld<'_> {
                 .shop
                 .as_ref()
                 .is_some_and(|q| q.npc_key == "K07/general_store");
+        let equipment =
+            self.equipment_sale && self.shop.as_ref().is_some_and(|q| q.npc_key == "M07/yahya");
         if !self.native_sell_enabled
             || !self.shop_context(clock)
-            || (!loot && !self.shop.as_ref().is_some_and(|q| q.npc_key == "K07/food"))
+            || (!equipment && !loot && !self.shop.as_ref().is_some_and(|q| q.npc_key == "K07/food"))
         {
             return Err(Error("sale requires a current Olga menu"));
         }
-        let eligible = sell_items(&self.character, loot, self.regional_hunt);
+        let eligible = sell_items(&self.character, loot, self.regional_hunt, self.frontier_hunt, self.infected_hunt, self.caster_hunt, equipment);
         let empty = eligible.0.is_empty();
         let q = self.shop.as_mut().ok_or(Error("shop disappeared"))?;
         q.eligible_definitions = self
@@ -357,7 +387,15 @@ impl LocalWorld<'_> {
         q.eligible = Some(eligible);
         if empty {
             return self.sell_close(
-                Some(if loot && self.regional_hunt {
+                Some(if equipment {
+                    "가방에 판매할 일반 무기·방어구가 없습니다. 착용 중인 장비는 벗어서 가방에 넣으세요."
+                } else if loot && self.caster_hunt {
+                    "가방의 전리품과 비홀더의 촉수를 삽니다."
+                } else if loot && self.infected_hunt {
+                    "가방의 뼈·가죽·오크의 귀·핏덩어리·고블린의 주머니·산화액·썩은살점을 삽니다."
+                } else if loot && self.frontier_hunt {
+                    "판매할 전리품을 가방에서 선택하세요. 뼈, 가죽, 오크의 귀, 핏덩어리, 고블린의 주머니를 삽니다."
+                } else if loot && self.regional_hunt {
                     "현재 가방에서 뼈, 가죽 또는 핏덩어리 한 개를 새로 선택하세요."
                 } else if loot {
                     "가방에 판매할 뼈나 핏덩어리가 없습니다. 단축칸 물건은 가방으로 옮기세요."
@@ -374,7 +412,9 @@ impl LocalWorld<'_> {
         q.state = QuoteState::Issued;
         q.request_key = Some(key);
         let (epoch, npc) = (q.epoch, q.npc_wire_id);
-        let control = if loot {
+        let control = if equipment {
+            shop::equipment_sell_control
+        } else if loot {
             shop::loot_sell_control
         } else {
             shop::sell_control
@@ -415,7 +455,8 @@ impl LocalWorld<'_> {
             return Err(Error("sale cleanup snapshot changed; reconnect"));
         }
         let loot = q.npc_key == "K07/general_store";
-        let current = sell_items(c, loot, self.regional_hunt);
+        let equipment = q.npc_key == "M07/yahya";
+        let current = sell_items(c, loot, self.regional_hunt, self.frontier_hunt, self.infected_hunt, self.caster_hunt, equipment);
         let eligible = q.eligible.as_ref().unwrap_or(&current);
         let removed = sold.map(|s| s.item.wire_id);
         if eligible
@@ -450,7 +491,23 @@ impl LocalWorld<'_> {
                 events.push(world::event(player, 0x39, &body));
             }
         }
-        for definition in if loot && self.regional_hunt {
+        let equipment_definitions: Vec<u32> = crate::equipment::stock()
+            .map(|s| u32::from(s.definition))
+            .chain(
+                crate::equipment::ARMORS
+                    .iter()
+                    .map(|s| u32::from(s.definition)),
+            )
+            .collect();
+        for definition in if equipment {
+            &equipment_definitions[..]
+        } else if loot && self.caster_hunt {
+            &[2030,2031,2033,2035,2037,2054,2059,2061][..]
+        } else if loot && self.infected_hunt {
+            &[2030, 2031, 2033, 2035, 2037, 2054, 2061][..]
+        } else if loot && self.frontier_hunt {
+            &[2031, 2033, 2035, 2054, 2061][..]
+        } else if loot && self.regional_hunt {
             &[2031, 2033, 2054][..]
         } else if loot {
             &[2031, 2054][..]
@@ -473,7 +530,9 @@ impl LocalWorld<'_> {
             events.push(world::event(player, 0x22, &id.to_le_bytes()));
         }
         let (epoch, npc) = (q.epoch, q.npc_wire_id);
-        let control = if loot {
+        let control = if equipment {
+            shop::equipment_sell_control
+        } else if loot {
             shop::loot_sell_control
         } else {
             shop::sell_control
@@ -558,7 +617,8 @@ impl LocalWorld<'_> {
                     && q.menu_epoch == c.epoch
                     && q.map == self.character.actor.map
                     && (q.npc_key == "K07/food"
-                        || (self.native_loot_shop_enabled && q.npc_key == "K07/general_store"))
+                        || (self.native_loot_shop_enabled && q.npc_key == "K07/general_store")
+                        || (self.equipment_sale && q.npc_key == "M07/yahya"))
             })
             && q.revision == self.character.revision
             && clock.monotonic < q.expires
@@ -584,7 +644,9 @@ impl LocalWorld<'_> {
         });
         if intent.quantity != 1 || !definition_matches || selection.is_none() {
             return self.sell_close(
-                Some(if loot {
+                Some(if q.npc_key == "M07/yahya" {
+                    "현재 가방에서 판매할 일반 무기·방어구 한 개를 새로 선택하세요."
+                } else if loot {
                     "현재 가방에서 뼈나 핏덩어리 한 개를 새로 선택하세요."
                 } else {
                     "현재 가방에서 닭고기 한 개를 새로 선택하세요."
@@ -628,8 +690,13 @@ impl LocalWorld<'_> {
                 match intent.definition {
                     2031 => "뼈",
                     2033 => "리자드맨의 가죽",
+                    2030 => "산화액",
+                    2059 => "비홀더의 촉수",
+                    2037 => "썩은살점",
+                    2035 => "오크의 귀",
+                    2061 => "고블린의 주머니",
                     2054 => "아케론의 핏덩어리",
-                    _ => "닭고기",
+                    d => crate::equipment::sale_name(d as u16).unwrap_or("닭고기"),
                 },
                 self.character.gold
             )),
@@ -699,6 +766,7 @@ impl LocalWorld<'_> {
             rules::HEALTH_POTION,
             self.character.gold,
             shop::BUY_PRICE,
+            self.stack_transfers,
         );
         let magic = if self.native_potions_enabled {
             let stock_wire_id = self
@@ -709,6 +777,7 @@ impl LocalWorld<'_> {
                 rules::MAGIC_POTION,
                 self.character.gold,
                 shop::MAGIC_BUY_PRICE,
+                self.stack_transfers,
             );
             Some(PotionOffer {
                 stock_wire_id,
@@ -836,7 +905,7 @@ impl LocalWorld<'_> {
             );
         }
         self.shop.as_mut().ok_or(Error("shop disappeared"))?.state = QuoteState::Processing;
-        let result = self.store.buy_potion(&BuyRequest {
+        let request = BuyRequest {
             definition_id: expected_definition,
             owner: self.character.actor.id,
             revision: q.revision,
@@ -846,7 +915,10 @@ impl LocalWorld<'_> {
             stock_wire_id: stock,
             npc_wire_id: npc,
             npc_key: q.npc_key,
-        });
+        };
+        let result = if self.stack_transfers {
+            self.store.buy_potion_stacks(&request)
+        } else { self.store.buy_potion(&request) };
         let (updated, effect, duplicate) = match result {
             Ok(result) => result,
             Err(e) => {

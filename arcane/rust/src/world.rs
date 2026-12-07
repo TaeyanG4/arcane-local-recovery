@@ -43,6 +43,18 @@ pub struct Effect {
 pub struct Nutrition {
     pub pp: u16,
     pub food_poisoned: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub typhoid: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub poisoned: bool,
+}
+impl Nutrition {
+    pub fn disease(&self)->Option<u32> {
+        if self.typhoid {Some(493)} else if self.food_poisoned {Some(492)} else {None}
+    }
+    pub fn ailments(&self)->Vec<u32> {
+        self.disease().into_iter().chain(self.poisoned.then_some(509)).collect()
+    }
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Character {
@@ -79,6 +91,8 @@ pub struct Character {
     pub map_container: u8,
     #[serde(default)]
     pub map_slot: u8,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bank: bool,
 }
 fn default_mp() -> u16 {
     100
@@ -226,6 +240,7 @@ pub fn map_inventory(character: &Character, container: u8) -> Result<Vec<u8>> {
     let count = match container {
         0 => 42,
         2 => 21,
+        3 if character.bank => 42,
         _ => return Err(Error("invalid inventory container")),
     };
     let generated;
@@ -264,12 +279,12 @@ pub fn map_inventory(character: &Character, container: u8) -> Result<Vec<u8>> {
                 .germ
                 .is_some_and(|g| item.definition_id != 135 || !(491..=499).contains(&g))
             || slots.contains_key(&item.slot)
-            || !(matches!(item.definition_id, 803 | 174 | 191 | 193)
+            || !(crate::rules::is_potion(item.definition_id) || matches!(item.definition_id, 70 | 71 | 803 | 174 | 175 | 192 | 473 | 482 | 485 | 486)
                 || equipment
                 || crate::creatures::is_loot(item.definition_id))
             || item.quantity == 0
             || item.quantity > crate::rules::stack_limit(item.definition_id)
-            || (equipment && container != 0)
+            || (equipment && !matches!(container,0|3))
         {
             return Err(Error("invalid saved inventory item"));
         }
@@ -283,7 +298,9 @@ pub fn map_inventory(character: &Character, container: u8) -> Result<Vec<u8>> {
             if item.definition_id == 135 {
                 body.extend(item.germ.unwrap_or(0xffff).to_le_bytes());
             }
-            body.extend([0; 4]);
+            // Portal items append three words and an empty CString (original46db writer).
+            if crate::rules::return_orb(item.definition_id).is_some() {body.extend([0;7]);}
+            else {body.extend([0; 4]);}
             body
         };
         slots.insert(item.slot, body);
@@ -302,7 +319,7 @@ pub fn map_inventory(character: &Character, container: u8) -> Result<Vec<u8>> {
 fn player_values(c: &Character) -> Result<BTreeMap<u32, u32>> {
     if c.nutrition
         .as_ref()
-        .is_some_and(|n| c.npc || n.pp > i16::MAX as u16)
+        .is_some_and(|n| c.npc || n.pp > i16::MAX as u16 || (n.food_poisoned && n.typhoid))
     {
         return Err(Error("invalid player nutrition"));
     }
@@ -344,11 +361,7 @@ fn player_values(c: &Character) -> Result<BTreeMap<u32, u32>> {
         (0x4500, c.mp.into()),
         (
             0x4504,
-            if c.nutrition.as_ref().is_some_and(|n| n.food_poisoned) {
-                64
-            } else {
-                0
-            },
+            c.nutrition.as_ref().map_or(0, |n| u32::from(n.disease().is_some())*64 + u32::from(n.poisoned)),
         ),
         (0x4534, 100),
         (0x45a0, creature.into()),
@@ -398,12 +411,16 @@ pub fn serialize_player(c: &Character, preview: bool) -> Result<Vec<u8>> {
                 }
             }
             0x41b4 => out.extend(starter_equipment(c, preview)?),
-            0x49d0 if !c.npc => {
+            0x4384 if !c.npc && c.bank && !preview => out.extend(map_inventory(c,3)?),
+            0x49d0 => {
                 let effects = if preview { &[][..] } else { &c.active_effects };
-                if effects.len() > 3
+                if effects.len() > 11
                     || effects.iter().any(|e| {
-                        crate::rules::support_duration_ms(e.ability_id).is_err()
-                            || e.state != "ACTIVE"
+                        (if c.npc {
+                            crate::rules::targeted_tactic(e.ability_id).is_none()
+                        } else {
+                            crate::rules::support_duration_ms(e.ability_id).is_err()
+                        }) || e.state != "ACTIVE"
                     })
                     || effects.iter().enumerate().any(|(i, e)| {
                         effects[..i]
@@ -413,14 +430,14 @@ pub fn serialize_player(c: &Character, preview: bool) -> Result<Vec<u8>> {
                 {
                     return Err(Error("unsupported full actor effect"));
                 }
-                let poisoned = !preview && c.nutrition.as_ref().is_some_and(|n| n.food_poisoned);
-                out.extend((effects.len() as u32 + u32::from(poisoned)).to_le_bytes());
+                let ailments = if preview {vec![]} else {c.nutrition.as_ref().map_or_else(Vec::new, |n|n.ailments())};
+                out.extend((effects.len() as u32 + ailments.len() as u32).to_le_bytes());
                 for effect in effects {
                     out.extend(effect.ability_id.to_le_bytes());
                     out.extend([0; 4]);
                 }
-                if poisoned {
-                    out.extend(crate::rules::FOOD_POISON_GERM.to_le_bytes());
+                for ailment in ailments {
+                    out.extend(ailment.to_le_bytes());
                     out.extend([0; 4]);
                 }
             }
@@ -545,7 +562,7 @@ pub fn position(c: &Character) -> Vec<u8> {
     event(c.object_id, 7, &body)
 }
 pub fn live_item_add(player_id: u32, item: &Item) -> Result<Vec<u8>> {
-    if !(matches!(item.definition_id, 174 | 191 | 193)
+    if !(crate::rules::is_potion(item.definition_id) || matches!(item.definition_id, 70 | 71 | 174 | 175 | 192 | 473 | 482 | 485 | 486)
         || crate::equipment::movable(item.definition_id)
         || crate::creatures::is_loot(item.definition_id))
         || item.container != 0
@@ -712,11 +729,75 @@ pub fn medicine_experience(object_id: u32, xp: u32) -> Vec<u8> {
 /// Original event24 body: effect, recipient, caster, targetXYZ, startXYZ,
 /// unknown0, ability, unknown0, unknown0, factory-extra0. D-A-045/046.
 pub fn fireball_effect(caster: &Character, target: &Character) -> Result<Vec<u8>> {
-    if caster.object_id == target.object_id || caster.map != target.map {
+    attack_spell_effect(caster,target,crate::rules::FIREBALL_ABILITY)
+}
+pub fn attack_spell_effect(caster:&Character,target:&Character,ability:u32)->Result<Vec<u8>> {
+    targeted_spell_effect(caster,target,crate::rules::fireball_spec(ability)?.3,ability)
+}
+pub fn attack_spell_control(session:u32,owner:u32,token:u32,target:u32,op:u8,ability:u32)->Result<Vec<u8>> {
+    crate::rules::fireball_spec(ability)?;
+    if ability==crate::rules::FIREBALL_ABILITY {return projectile_control(session,owner,token,target,op);}
+    if session==0 || !matches!(op,1..=3) || owner==target
+        || [owner,token,target].iter().any(|v|*v==0 || *v>=i32::MAX as u32) {
+        return Err(Error("invalid projectile control"));
+    }
+    let mut body=b"PFX5".to_vec();
+    body.extend(5u16.to_le_bytes());body.extend([op,0]);
+    for v in [session,owner,token,owner,target,ability,0] {body.extend(v.to_le_bytes());}
+    wire::frame(b'#',&body)
+}
+pub fn explosion_effect(caster: &Character, target: &Character) -> Result<Vec<u8>> {
+    targeted_spell_effect(caster, target, 146, crate::rules::EXPLOSION_ABILITY)
+}
+pub fn self_buff_effect(caster: &Character, ability: u32) -> Result<Vec<u8>> {
+    targeted_spell_effect(
+        caster,
+        caster,
+        crate::rules::self_buff(ability)?.effect,
+        ability,
+    )
+}
+pub fn detect_enemy_effect(caster: &Character) -> Result<Vec<u8>> {
+    targeted_spell_effect(caster, caster, 141, crate::rules::DETECT_ENEMY_ABILITY)
+}
+pub fn power_armor_effect(caster: &Character) -> Result<Vec<u8>> {
+    targeted_spell_effect(caster, caster, 152, crate::rules::POWER_ARMOR_ABILITY)
+}
+pub fn leglock_effect(caster: &Character, target: &Character) -> Result<Vec<u8>> {
+    targeted_spell_effect(caster, target, 76, crate::rules::LEGLOCK_ABILITY)
+}
+pub fn tactic_effect(caster: &Character, target: &Character, ability: u32) -> Result<Vec<u8>> {
+    let spec =
+        crate::rules::targeted_tactic(ability).ok_or(Error("unsupported targeted tactic"))?;
+    targeted_spell_effect(caster, target, spec.effect, ability)
+}
+pub fn monster_spell_effect(caster:&Character,target:&Character)->Result<Vec<u8>> {
+    if !caster.npc || caster.creature!=Some(193) || target.npc || caster.hp==0 || target.hp==0 { return Err(Error("invalid monster spell actors")); }
+    targeted_spell_effect(caster,target,93,1052)
+}
+fn targeted_spell_effect(
+    caster: &Character,
+    target: &Character,
+    effect: u32,
+    ability: u32,
+) -> Result<Vec<u8>> {
+    if (caster.object_id == target.object_id
+        && !matches!(
+            ability,
+            crate::rules::POWER_ARMOR_ABILITY
+                | crate::rules::POWER_BLADE_ABILITY
+                | crate::rules::DETECT_ENEMY_ABILITY
+                | crate::rules::DAYLIGHT_ABILITY
+                | crate::rules::BAT_ABILITY
+                | crate::rules::TROT_ABILITY
+                | crate::rules::HORSE_ABILITY
+        ))
+        || caster.map != target.map
+    {
         return Err(Error("invalid fireball effect actors"));
     }
     let mut body = Vec::with_capacity(44);
-    for value in [148u32, target.object_id, caster.object_id] {
+    for value in [effect, target.object_id, caster.object_id] {
         body.extend(value.to_le_bytes());
     }
     for value in [target.x, target.y, target.z, caster.x, caster.y, caster.z] {
@@ -725,7 +806,7 @@ pub fn fireball_effect(caster: &Character, target: &Character) -> Result<Vec<u8>
             .map_err(|_| Error("effect coordinate overflow"))?;
         body.extend(signed.to_le_bytes());
     }
-    for value in [0, crate::rules::FIREBALL_ABILITY, 0, 0, 0] {
+    for value in [0, ability, 0, 0, 0] {
         body.extend(value.to_le_bytes());
     }
     Ok(event(caster.object_id, 0x18, &body))
@@ -762,7 +843,13 @@ pub fn arrow_effect(source: &Character, target: &Character) -> Result<Vec<u8>> {
     Ok(event(source.object_id, 24, &body))
 }
 /// Restoration-only NPC-to-owner identity; PFX1 retains its separate tokens.
-pub fn arrow_control(session: u32, owner: u32, token: u32, source: u32, op: u8) -> Result<Vec<u8>> {
+pub fn arrow_control(session:u32,owner:u32,token:u32,source:u32,op:u8)->Result<Vec<u8>> {
+    npc_projectile_control(session,owner,token,source,op,b"PFX2",2,28)
+}
+pub fn caster_control(session:u32,owner:u32,token:u32,source:u32,op:u8)->Result<Vec<u8>> {
+    npc_projectile_control(session,owner,token,source,op,b"PFX4",4,1052)
+}
+fn npc_projectile_control(session:u32,owner:u32,token:u32,source:u32,op:u8,magic:&[u8;4],version:u16,ability:u32)->Result<Vec<u8>> {
     if session == 0
         || !matches!(op, 1..=3)
         || owner == source
@@ -772,11 +859,71 @@ pub fn arrow_control(session: u32, owner: u32, token: u32, source: u32, op: u8) 
     {
         return Err(Error("invalid arrow control"));
     }
-    let mut body = b"PFX2".to_vec();
-    body.extend(2u16.to_le_bytes());
+    let mut body = magic.to_vec();
+    body.extend(version.to_le_bytes());
     body.extend([op, 0]);
-    for value in [session, owner, token, source, owner, 28, 0] {
+    for value in [session, owner, token, source, owner, ability, 0] {
         body.extend(value.to_le_bytes());
+    }
+    wire::frame(b'#', &body)
+}
+/// Original owner-to-creature SFO_ARROW/SFO_BOLT; authority stays on the server.
+pub fn bow_effect(source: &Character, target: &Character, weapon: u16) -> Result<Vec<u8>> {
+    let ammo = crate::equipment::ammunition(weapon).ok_or(Error("invalid bow weapon"))?;
+    if source.npc
+        || !target.npc
+        || source.object_id == target.object_id
+        || source.map != target.map
+        || source.hp == 0
+        || target.hp == 0
+        || [source.object_id, target.object_id]
+            .iter()
+            .any(|v| *v == 0 || *v >= i32::MAX as u32)
+    {
+        return Err(Error("invalid bow effect actors"));
+    }
+    let mut body = Vec::with_capacity(44);
+    for v in [
+        if ammo == 70 { 1u32 } else { 2 },
+        target.object_id,
+        source.object_id,
+    ] {
+        body.extend(v.to_le_bytes());
+    }
+    for v in [target.x, target.y, target.z, source.x, source.y, source.z] {
+        let value: i16 = v
+            .try_into()
+            .map_err(|_| Error("effect coordinate overflow"))?;
+        body.extend(value.to_le_bytes());
+    }
+    for v in [0u32, weapon.into(), 0, 0, 0] {
+        body.extend(v.to_le_bytes());
+    }
+    Ok(event(source.object_id, 0x18, &body))
+}
+pub fn bow_control(
+    session: u32,
+    owner: u32,
+    token: u32,
+    target: u32,
+    weapon: u16,
+    op: u8,
+) -> Result<Vec<u8>> {
+    if session == 0
+        || !matches!(op, 1..=3)
+        || owner == target
+        || crate::equipment::ammunition(weapon).is_none()
+        || [owner, token, target]
+            .iter()
+            .any(|v| *v == 0 || *v >= i32::MAX as u32)
+    {
+        return Err(Error("invalid bow control"));
+    }
+    let mut body = b"PFX3".to_vec();
+    body.extend(3u16.to_le_bytes());
+    body.extend([op, 0]);
+    for v in [session, owner, token, owner, target, weapon.into(), 0] {
+        body.extend(v.to_le_bytes());
     }
     wire::frame(b'#', &body)
 }
@@ -820,6 +967,10 @@ pub fn soul_effect(object_id: u32, kind: u8, ability: u32) -> Result<Vec<u8>> {
     crate::rules::soul_spell(ability)?;
     ability_effect(object_id, kind, ability)
 }
+pub fn ailment_effect(object_id:u32, kind:u8, definition:u32)->Result<Vec<u8>> {
+    if !matches!(kind,0x1c|0x1d) || !matches!(definition,492|493|509) {return Err(Error("invalid ailment effect"));}
+    Ok(event(object_id,kind,&[definition.to_le_bytes(),object_id.to_le_bytes()].concat()))
+}
 pub fn ability_effect(object_id: u32, kind: u8, ability: u32) -> Result<Vec<u8>> {
     crate::rules::support_duration_ms(ability)?;
     if !matches!(kind, 0x1c | 0x1d) {
@@ -828,6 +979,23 @@ pub fn ability_effect(object_id: u32, kind: u8, ability: u32) -> Result<Vec<u8>>
     let mut body = ability.to_le_bytes().to_vec();
     body.extend(object_id.to_le_bytes());
     Ok(event(object_id, kind, &body))
+}
+pub fn leglock_status(target: u32, caster: u32, kind: u8) -> Result<Vec<u8>> {
+    tactic_status(target, caster, crate::rules::LEGLOCK_ABILITY, kind)
+}
+pub fn tactic_status(target: u32, caster: u32, ability: u32, kind: u8) -> Result<Vec<u8>> {
+    if !matches!(kind, 0x1c | 0x1d)
+        || crate::rules::targeted_tactic(ability).is_none()
+        || target == caster
+        || [target, caster]
+            .iter()
+            .any(|v| *v == 0 || *v >= i32::MAX as u32)
+    {
+        return Err(Error("invalid targeted effect event"));
+    }
+    let mut body = ability.to_le_bytes().to_vec();
+    body.extend(caster.to_le_bytes());
+    Ok(event(target, kind, &body))
 }
 pub fn message(player_id: u32, text: &str) -> Result<Vec<u8>> {
     batch(

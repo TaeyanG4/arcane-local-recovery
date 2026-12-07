@@ -361,3 +361,4 @@ class RustMigrationTests(unittest.TestCase):
         self.check_backup(next((self.root/'backups').glob('*.sqlite3')),before)
         with closing(sqlite3.connect(self.path)) as db: db.execute('DROP TRIGGER pause_migration'); db.commit()
         self.assertEqual(self.run_command()['npc_owners'],[1,2])
+

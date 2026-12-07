@@ -67,7 +67,13 @@ pub(super) fn validate_dungeon_schema(db: &Connection) -> Result<()> {
             .to_lowercase()
     };
     let version: u32 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
-    let allowed = if version >= 13 {
+    let allowed = if version >= 27 {
+        "IN (150,153,161,162,167,169,181,193,196,201,205,209)"
+    } else if version >= 26 {
+        "IN (150,153,161,162,167,169,181,196,201,205,209)"
+    } else if version >= 24 {
+        "IN (150,153,161,162,181,196,201,205,209)"
+    } else if version >= 13 {
         "IN (150,161,162,181,201,205,209)"
     } else {
         "IN (161,162,181,205,209)"
@@ -93,6 +99,12 @@ fn schema_preflight(db: &Connection, version: u32) -> Result<()> {
     if version >= 12 {
         validate_nutrition_schema(db)?;
     }
+    if version >= 18 {
+        validate_tactics_schema(db)?;
+    }
+    if version >= 25 { validate_ailments_schema(db)?; }
+    if version >= 26 { validate_infection_schema(db)?; }
+    if version >= 31 { validate_bank_schema(db)?; }
     let present = names(db)?;
     let mut required = vec!["characters"];
     if version >= 3 {
@@ -439,6 +451,15 @@ pub(super) fn validate_campaign_schema(db: &Connection) -> Result<()> {
         if version >= 13 && name == "kill_claims" {
             expected = expected.replace("IN (135,2031,2054)", "IN (135,2031,2033,2054)");
         }
+        if version >= 24 && name == "kill_claims" {
+            expected = expected.replace("IN (135,2031,2033,2054)", "IN (135,2031,2033,2035,2054,2061)");
+        }
+        if version >= 26 && name == "kill_claims" {
+            expected = expected.replace("IN (135,2031,2033,2035,2054,2061)", "IN (135,2030,2031,2033,2035,2037,2054,2061)");
+        }
+        if version >= 27 && name == "kill_claims" {
+            expected = expected.replace("IN (135,2030,2031,2033,2035,2037,2054,2061)", "IN (135,2030,2031,2033,2035,2037,2054,2059,2061)");
+        }
         if normalized(&table_sql(db, name)?) != normalized(&expected) {
             return Err(Error("invalid schema-9 campaign table"));
         }
@@ -515,20 +536,79 @@ pub(super) fn validate_medicine_schema(db: &Connection) -> Result<()> {
     let reference = Connection::open_in_memory()?;
     reference.execute_batch(SCHEMA_V7)?;
     reference.execute_batch(SCHEMA_MEDICINE)?;
-    let expected = table_sql(&reference, "ability_effects")?
-        .replace("ability_id=1270", "ability_id IN (1200,1270,1272)");
+    let expected = table_sql(&reference, "ability_effects")?.replace(
+        "ability_id=1270",
+        if db.pragma_query_value(None, "user_version", |r| r.get::<_, u32>(0))? >= 29 {
+            "ability_id IN (1020,1021,1044,1046,1049,1200,1270,1271,1272,1273,1332)"
+        } else if db.pragma_query_value(None, "user_version", |r| r.get::<_, u32>(0))? >= 28 {
+            "ability_id IN (1020,1021,1044,1046,1200,1270,1271,1272,1273,1332)"
+        } else if db.pragma_query_value(None, "user_version", |r| r.get::<_, u32>(0))? >= 23 {
+            "ability_id IN (1020,1021,1044,1046,1200,1270,1271,1272,1273)"
+        } else if db.pragma_query_value(None, "user_version", |r| r.get::<_, u32>(0))? >= 22 {
+            "ability_id IN (1020,1044,1046,1200,1270,1271,1272)"
+        } else if db.pragma_query_value(None, "user_version", |r| r.get::<_, u32>(0))? >= 21 {
+            "ability_id IN (1044,1046,1200,1270,1272)"
+        } else if db.pragma_query_value(None, "user_version", |r| r.get::<_, u32>(0))? >= 20 {
+            "ability_id IN (1046,1200,1270,1272)"
+        } else {
+            "ability_id IN (1200,1270,1272)"
+        },
+    );
     if normalized(&table_sql(db, "ability_effects")?) != normalized(&expected) {
         return Err(Error("invalid schema-11 ability table"));
     }
+    if db.pragma_query_value(None, "user_version", |r| r.get::<_, u32>(0))? >= 20 {
+        let invalid:bool=db.query_row("SELECT EXISTS(SELECT 1 FROM ability_effects e LEFT JOIN characters c ON c.id=e.owner_id WHERE e.ability_id IN (1020,1021,1044,1046,1049,1271,1273,1332) AND (c.id IS NULL OR typeof(e.generation)<>'integer' OR e.generation<1 OR e.generation>=2147483647 OR e.state NOT IN ('ACTIVE','EXPIRED') OR typeof(e.cast_at_epoch_ms)<>'integer' OR typeof(e.expires_at_epoch_ms)<>'integer' OR typeof(e.last_seen_epoch_ms)<>'integer' OR e.cast_at_epoch_ms<0 OR e.expires_at_epoch_ms-e.cast_at_epoch_ms<>CASE e.ability_id WHEN 1020 THEN 180000 WHEN 1271 THEN 120000 WHEN 1273 THEN 120000 WHEN 1332 THEN 60000 ELSE 30000 END OR e.last_seen_epoch_ms<e.cast_at_epoch_ms OR e.last_seen_epoch_ms>=e.expires_at_epoch_ms))",[],|r|r.get(0))?;
+        if invalid {
+            return Err(Error("invalid Power Armor lifetime"));
+        }
+    }
     for name in ["medicine_items", "medicine_loot", "medicine_cooldowns"] {
-        if normalized(&table_sql(db, name)?) != normalized(&table_sql(&reference, name)?) {
+        let expected=table_sql(&reference,name)?;
+        let expected=if name=="medicine_cooldowns" && db.pragma_query_value(None,"user_version",|r|r.get::<_,u32>(0))?>=25 {
+            expected.replace("IN (1200,1201,1202)","IN (1200,1201,1202,1203,1204)")
+        } else {expected};
+        if normalized(&table_sql(db, name)?) != normalized(&expected) {
             return Err(Error("invalid schema-11 Medicine table"));
         }
     }
-    let invalid: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM medicine_items m LEFT JOIN items i USING(wire_id) WHERE i.wire_id IS NULL OR i.definition_id<>135 OR i.quantity<>1 OR i.container NOT IN (0,2)) OR EXISTS(SELECT 1 FROM medicine_loot m LEFT JOIN kill_claims k USING(owner_id,spawn_key,generation) WHERE k.owner_id IS NULL OR k.drop_definition IS NOT 135 OR k.drop_quantity<>1 OR k.loot_state='none')", [], |r| r.get(0))?;
+    let invalid: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM medicine_items m LEFT JOIN items i USING(wire_id) WHERE i.wire_id IS NULL OR i.definition_id<>135 OR i.quantity<>1 OR (i.container NOT IN (0,2) AND NOT (?1>=31 AND i.container=3))) OR EXISTS(SELECT 1 FROM medicine_loot m LEFT JOIN kill_claims k USING(owner_id,spawn_key,generation) WHERE k.owner_id IS NULL OR k.drop_definition IS NOT 135 OR k.drop_quantity<>1 OR k.loot_state='none')", [db.pragma_query_value(None,"user_version",|r|r.get::<_,u32>(0))?], |r| r.get(0))?;
     if invalid {
         return Err(Error("invalid Medicine item ownership"));
     }
+    Ok(())
+}
+fn buff_table(db: &Connection, target: u32) -> Result<()> {
+    validate_medicine_schema(db)?;
+    let custom:bool=db.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE tbl_name='ability_effects' AND type IN ('index','trigger') AND sql IS NOT NULL)",[],|r|r.get(0))?;
+    if custom {
+        return Err(Error("unsupported custom ability schema"));
+    }
+    let reference = Connection::open_in_memory()?;
+    reference.execute_batch(SCHEMA_V7)?;
+    let next = table_sql(&reference, "ability_effects")?
+        .replace(
+            "CREATE TABLE ability_effects",
+            "CREATE TABLE ability_effects_v20",
+        )
+        .replace(
+            "ability_id=1270",
+            if target >= 29 {
+                "ability_id IN (1020,1021,1044,1046,1049,1200,1270,1271,1272,1273,1332)"
+            } else if target >= 28 {
+                "ability_id IN (1020,1021,1044,1046,1200,1270,1271,1272,1273,1332)"
+            } else if target >= 23 {
+                "ability_id IN (1020,1021,1044,1046,1200,1270,1271,1272,1273)"
+            } else if target >= 22 {
+                "ability_id IN (1020,1044,1046,1200,1270,1271,1272)"
+            } else if target >= 21 {
+                "ability_id IN (1044,1046,1200,1270,1272)"
+            } else {
+                "ability_id IN (1046,1200,1270,1272)"
+            },
+        );
+    db.execute_batch(&next)?;
+    db.execute_batch("INSERT INTO ability_effects_v20 SELECT * FROM ability_effects; DROP TABLE ability_effects; ALTER TABLE ability_effects_v20 RENAME TO ability_effects;")?;
     Ok(())
 }
 fn medicine_tables(db: &Connection) -> Result<()> {
@@ -589,13 +669,27 @@ fn nutrition_table(db: &Connection) -> Result<()> {
     }
     Ok(())
 }
-fn regional_tables(db: &Connection) -> Result<()> {
-    validate_dungeon_schema(db)?;
-    validate_campaign_schema(db)?;
-    validate_medicine_schema(db)?;
+fn regional_tables(db: &Connection, stage: u32) -> Result<()> {
     let reference = Connection::open_in_memory()?;
     reference.execute_batch(SCHEMA_V7)?;
     reference.execute_batch(SCHEMA_MEDICINE)?;
+    if stage >= 24 {
+        // Earlier migrations in this same transaction may already have built
+        // schema 13 while user_version still describes the original save.
+        let corpses = table_sql(&reference, "corpses")?
+            .replace("IN (205,209)", if stage >= 27 { "IN (150,153,161,162,167,169,181,196,201,205,209)" } else if stage >= 26 { "IN (150,153,161,162,181,196,201,205,209)" } else { "IN (150,161,162,181,201,205,209)" });
+        let claims = campaign_sql("kill_claims", &table_sql(&reference, "kill_claims")?)
+            .replace("IN (135,2031,2054)", if stage >= 27 { "IN (135,2030,2031,2033,2035,2037,2054,2061)" } else if stage >= 26 { "IN (135,2031,2033,2035,2054,2061)" } else { "IN (135,2031,2033,2054)" });
+        for (name, expected) in [("corpses", corpses), ("kill_claims", claims), ("medicine_loot", table_sql(&reference, "medicine_loot")?)] {
+            if normalized(&table_sql(db, name)?) != normalized(&expected) {
+                return Err(Error("unsupported pre-frontier hunting schema"));
+            }
+        }
+    } else {
+        validate_dungeon_schema(db)?;
+        validate_campaign_schema(db)?;
+        validate_medicine_schema(db)?;
+    }
     // Both children must be preserved before rebuilding kill_claims. In
     // particular medicine_loot has ON DELETE CASCADE: dropping the parent
     // without this copy would silently erase saved food infection metadata.
@@ -611,7 +705,7 @@ fn regional_tables(db: &Connection) -> Result<()> {
         DROP TABLE corpses; DROP TABLE medicine_loot;",
     )?;
     let claims = campaign_sql("kill_claims", &table_sql(&reference, "kill_claims")?)
-        .replace("IN (135,2031,2054)", "IN (135,2031,2033,2054)")
+        .replace("IN (135,2031,2054)", if stage >= 27 { "IN (135,2030,2031,2033,2035,2037,2054,2059,2061)" } else if stage >= 26 { "IN (135,2030,2031,2033,2035,2037,2054,2061)" } else if stage >= 24 { "IN (135,2031,2033,2035,2054,2061)" } else { "IN (135,2031,2033,2054)" })
         .replacen(
             "CREATE TABLE kill_claims",
             "CREATE TABLE kill_claims_v13",
@@ -624,7 +718,7 @@ fn regional_tables(db: &Connection) -> Result<()> {
     )?;
     db.execute_batch(
         &table_sql(&reference, "corpses")?
-            .replace("IN (205,209)", "IN (150,161,162,181,201,205,209)"),
+            .replace("IN (205,209)", if stage >= 27 { "IN (150,153,161,162,167,169,181,193,196,201,205,209)" } else if stage >= 26 { "IN (150,153,161,162,167,169,181,196,201,205,209)" } else if stage >= 24 { "IN (150,153,161,162,181,196,201,205,209)" } else { "IN (150,161,162,181,201,205,209)" }),
     )?;
     db.execute_batch(&table_sql(&reference, "medicine_loot")?)?;
     db.execute_batch(
@@ -694,6 +788,122 @@ fn native_equipment_colors(db: &Connection) -> Result<()> {
     }
     Ok(())
 }
+pub(super) fn validate_tactics_schema(db: &Connection) -> Result<()> {
+    let reference = Connection::open_in_memory()?;
+    let version: u32 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
+    reference.execute_batch(if version >= 30 { SCHEMA_ICE } else if version >= 27 { SCHEMA_CASTERS } else if version >= 19 {
+        SCHEMA_DEBUFFS
+    } else {
+        SCHEMA_TACTICS
+    })?;
+    if normalized(&table_sql(db, "target_effects")?)
+        != normalized(&table_sql(&reference, "target_effects")?)
+    {
+        return Err(Error("invalid schema-18 target effect table"));
+    }
+    // Expired/dead/old-generation rows are valid historical state until the
+    // next world tick. Malformed rows and orphan ownership are never valid.
+    let invalid: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM target_effects t LEFT JOIN encounters e ON e.owner_id=t.owner_id AND e.spawn_key=t.spawn_key LEFT JOIN characters c ON c.id=t.owner_id WHERE e.owner_id IS NULL OR c.id IS NULL OR NOT(t.ability_id=1041 OR (?1>=19 AND t.ability_id=1043) OR (?1>=27 AND t.ability_id=1042) OR (?1>=30 AND t.ability_id=1241)) OR t.target_wire_id<100000000 OR t.target_wire_id>=2147483647 OR t.target_generation<1 OR t.generation<1 OR t.cast_at_epoch_ms<0 OR t.expires_at_epoch_ms-t.cast_at_epoch_ms<>CASE t.ability_id WHEN 1041 THEN 8000 WHEN 1042 THEN 12000 WHEN 1043 THEN 12000 WHEN 1241 THEN 8000 END OR t.last_seen_epoch_ms<t.cast_at_epoch_ms OR t.last_seen_epoch_ms>=t.expires_at_epoch_ms)", [version], |r| r.get(0))?;
+    if invalid { return Err(Error("invalid target effect state")); }
+    if version >= 27 {
+        let expected:String=reference.query_row("SELECT sql FROM sqlite_schema WHERE name='one_mental_effect'",[],|r|r.get(0))?;
+        let actual:String=db.query_row("SELECT sql FROM sqlite_schema WHERE name='one_mental_effect'",[],|r|r.get(0))?;
+        if normalized(&actual)!=normalized(&expected) { return Err(Error("invalid mental effect index")); }
+        let duplicate:bool=db.query_row("SELECT EXISTS(SELECT 1 FROM target_effects WHERE ability_id IN (1042,1043) GROUP BY owner_id,spawn_key HAVING count(*)>1)",[],|r|r.get(0))?;
+        if duplicate { return Err(Error("duplicate mental effect")); }
+    }
+    Ok(())
+}
+pub(super) fn validate_ailments_schema(db:&Connection)->Result<()> {
+    let reference=Connection::open_in_memory()?;reference.execute_batch(SCHEMA_AILMENTS)?;
+    if normalized(&table_sql(db,"character_ailments")?)!=normalized(&table_sql(&reference,"character_ailments")?) {
+        return Err(Error("invalid ailment schema"));
+    }
+    let invalid:bool=db.query_row("SELECT EXISTS(SELECT 1 FROM character_ailments a LEFT JOIN characters c ON c.id=a.owner_id LEFT JOIN character_nutrition n ON n.owner_id=a.owner_id WHERE c.id IS NULL OR n.owner_id IS NULL OR typeof(a.typhoid)<>'integer' OR a.typhoid NOT IN (0,1) OR typeof(a.poisoned)<>'integer' OR a.poisoned NOT IN (0,1) OR typeof(a.last_changed_epoch_ms)<>'integer' OR a.last_changed_epoch_ms<0 OR (a.typhoid=1 AND n.food_poisoned=1))",[],|r|r.get(0))?;
+    if invalid {return Err(Error("invalid saved ailments"));}
+    Ok(())
+}
+pub(super) fn validate_infection_schema(db: &Connection) -> Result<()> {
+    let reference=Connection::open_in_memory()?;reference.execute_batch(SCHEMA_INFECTION)?;
+    if normalized(&table_sql(db,"poison_timers")?)!=normalized(&table_sql(&reference,"poison_timers")?) {
+        return Err(Error("invalid poison timer schema"));
+    }
+    let invalid:bool=db.query_row("SELECT EXISTS(SELECT 1 FROM poison_timers p LEFT JOIN character_ailments a USING(owner_id) WHERE a.owner_id IS NULL OR a.poisoned<>1 OR typeof(p.expires_epoch_ms)<>'integer' OR typeof(p.next_tick_epoch_ms)<>'integer' OR p.expires_epoch_ms<30000 OR p.next_tick_epoch_ms<3000 OR p.next_tick_epoch_ms>p.expires_epoch_ms)",[],|r|r.get(0))?;
+    if invalid {return Err(Error("invalid poison timer ownership"));}
+    Ok(())
+}
+fn ailment_tables(db:&Connection)->Result<()> {
+    let reference=Connection::open_in_memory()?;reference.execute_batch(SCHEMA_MEDICINE)?;
+    let old=table_sql(&reference,"medicine_cooldowns")?;
+    if normalized(&table_sql(db,"medicine_cooldowns")?)!=normalized(&old) {return Err(Error("unsupported pre-ailment medicine schema"));}
+    let custom:bool=db.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE tbl_name='medicine_cooldowns' AND type IN ('trigger','index') AND sql IS NOT NULL)",[],|r|r.get(0))?;
+    if custom {return Err(Error("unsupported custom medicine schema"));}
+    db.execute_batch(&old.replace("CREATE TABLE medicine_cooldowns","CREATE TABLE medicine_cooldowns_v25")
+        .replace("IN (1200,1201,1202)","IN (1200,1201,1202,1203,1204)"))?;
+    db.execute_batch("INSERT INTO medicine_cooldowns_v25 SELECT * FROM medicine_cooldowns; DROP TABLE medicine_cooldowns; ALTER TABLE medicine_cooldowns_v25 RENAME TO medicine_cooldowns;")?;
+    db.execute_batch(SCHEMA_AILMENTS)?;
+    Ok(())
+}
+fn caster_tables(db:&Connection)->Result<()> {
+    let reference=Connection::open_in_memory()?; reference.execute_batch(SCHEMA_DEBUFFS)?;
+    if normalized(&table_sql(db,"target_effects")?)!=normalized(&table_sql(&reference,"target_effects")?) { return Err(Error("unsupported pre-caster tactics schema")); }
+    let custom:bool=db.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE tbl_name='target_effects' AND type IN ('index','trigger') AND sql IS NOT NULL)",[],|r|r.get(0))?;
+    if custom { return Err(Error("unsupported custom target effect schema")); }
+    db.execute_batch("ALTER TABLE target_effects RENAME TO old_caster_effects;")?;
+    db.execute_batch(SCHEMA_CASTERS)?;
+    db.execute_batch("INSERT INTO target_effects SELECT * FROM old_caster_effects; DROP TABLE old_caster_effects;")?;
+    regional_tables(db,27)
+}
+fn ice_tables(db:&Connection)->Result<()> {
+    let reference=Connection::open_in_memory()?;reference.execute_batch(SCHEMA_CASTERS)?;
+    if normalized(&table_sql(db,"target_effects")?)!=normalized(&table_sql(&reference,"target_effects")?) {
+        return Err(Error("unsupported pre-ice target effect schema"));
+    }
+    let custom:bool=db.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE tbl_name='target_effects' AND type IN ('index','trigger') AND sql IS NOT NULL AND name<>'one_mental_effect')",[],|r|r.get(0))?;
+    if custom {return Err(Error("unsupported custom target effect schema"));}
+    let expected:String=reference.query_row("SELECT sql FROM sqlite_schema WHERE name='one_mental_effect'",[],|r|r.get(0))?;
+    let actual:String=db.query_row("SELECT sql FROM sqlite_schema WHERE name='one_mental_effect'",[],|r|r.get(0))?;
+    if normalized(&actual)!=normalized(&expected) {return Err(Error("invalid pre-ice mental effect index"));}
+    db.execute_batch("DROP INDEX one_mental_effect; ALTER TABLE target_effects RENAME TO old_ice_effects;")?;
+    db.execute_batch(SCHEMA_ICE)?;
+    db.execute_batch("INSERT INTO target_effects SELECT * FROM old_ice_effects; DROP TABLE old_ice_effects;")?;
+    Ok(())
+}
+fn bank_items_sql() -> Result<String> {
+    let reference=Connection::open_in_memory()?;reference.execute_batch(SCHEMA_V7)?;
+    Ok(table_sql(&reference,"items")?.replace(
+        "(container=2 AND slot BETWEEN 0 AND 20)",
+        "(container=2 AND slot BETWEEN 0 AND 20) OR (container=3 AND slot BETWEEN 0 AND 41)"))
+}
+pub(super) fn validate_bank_schema(db:&Connection)->Result<()> {
+    if normalized(&table_sql(db,"items")?) != normalized(&bank_items_sql()?) {
+        return Err(Error("invalid bank inventory schema"));
+    }
+    Ok(())
+}
+fn bank_tables(db:&Connection)->Result<()> {
+    let reference=Connection::open_in_memory()?;reference.execute_batch(SCHEMA_V7)?;
+    if normalized(&table_sql(db,"items")?) != normalized(&table_sql(&reference,"items")?) {
+        return Err(Error("unsupported pre-bank inventory schema"));
+    }
+    let custom:bool=db.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE tbl_name IN ('items','medicine_items') AND type IN ('index','trigger') AND sql IS NOT NULL)",[],|r|r.get(0))?;
+    if custom {return Err(Error("unsupported custom bank inventory schema"));}
+    let foreign:bool=db.query_row(r#"SELECT EXISTS(
+        SELECT 1 FROM sqlite_schema s JOIN pragma_foreign_key_list(s.name) f
+        WHERE s.type='table' AND lower(f."table") IN ('items','medicine_items')
+        AND NOT (s.name='medicine_items' AND lower(f."table")='items'))"#,[],|r|r.get(0))?;
+    if foreign {return Err(Error("unsupported custom bank foreign key"));}
+    // Preserve the only built-in item foreign-key child before replacing its
+    // parent. Do not let DROP TABLE's ON DELETE CASCADE erase germ/examined.
+    let medicine=table_sql(db,"medicine_items")?;
+    db.execute_batch("CREATE TEMP TABLE bank_medicine_copy AS SELECT * FROM medicine_items; DROP TABLE medicine_items;")?;
+    db.execute_batch(&bank_items_sql()?.replace("CREATE TABLE items","CREATE TABLE bank_items_new"))?;
+    db.execute_batch("INSERT INTO bank_items_new SELECT * FROM items; DROP TABLE items; ALTER TABLE bank_items_new RENAME TO items;")?;
+    db.execute_batch(&medicine)?;
+    db.execute_batch("INSERT INTO medicine_items SELECT * FROM bank_medicine_copy; DROP TABLE bank_medicine_copy;")?;
+    validate_bank_schema(db)?;
+    integrity(db)
+}
 pub(super) fn prepare(db: &mut Connection, path: &Path, target: u32) -> Result<Report> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let version: u32 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
@@ -729,13 +939,29 @@ pub(super) fn prepare(db: &mut Connection, path: &Path, target: u32) -> Result<R
             nutrition_table(&tx)?;
         }
         if target >= 13 {
-            regional_tables(&tx)?;
+            regional_tables(&tx, 13)?;
         }
+        if target >= 18 {
+            tx.execute_batch(if target >= 19 {
+                SCHEMA_DEBUFFS
+            } else {
+                SCHEMA_TACTICS
+            })?;
+        }
+        if target >= 20 {
+            buff_table(&tx, target)?;
+        }
+        if target >= 24 { regional_tables(&tx, 24)?; }
+        if target >= 25 { ailment_tables(&tx)?; }
+        if target >= 26 { regional_tables(&tx, 26)?; tx.execute_batch(SCHEMA_INFECTION)?; }
+        if target >= 27 { caster_tables(&tx)?; }
+        if target >= 30 { ice_tables(&tx)?; }
+        if target >= 31 { bank_tables(&tx)?; }
         tx.pragma_update(None, "user_version", target)?;
         tx.commit()?;
         return Ok(report);
     }
-    if !(1..=17).contains(&version) {
+    if !(1..=31).contains(&version) {
         return Err(Error("unsupported save schema"));
     }
     schema_preflight(&tx, version)?;
@@ -778,7 +1004,7 @@ pub(super) fn prepare(db: &mut Connection, path: &Path, target: u32) -> Result<R
             nutrition_table(&tx)?;
         }
         if version < 13 && target >= 13 {
-            regional_tables(&tx)?;
+            regional_tables(&tx, 13)?;
         }
         if version < 14 && target >= 14 {
             native_resource_limits(&tx)?;
@@ -786,6 +1012,26 @@ pub(super) fn prepare(db: &mut Connection, path: &Path, target: u32) -> Result<R
         if version < 16 && target >= 16 {
             native_equipment_colors(&tx)?;
         }
+        if version < 18 && target >= 18 {
+            tx.execute_batch(if target >= 19 {
+                SCHEMA_DEBUFFS
+            } else {
+                SCHEMA_TACTICS
+            })?;
+        } else if version == 18 && target >= 19 {
+            tx.execute_batch("ALTER TABLE target_effects RENAME TO old_target_effects;")?;
+            tx.execute_batch(SCHEMA_DEBUFFS)?;
+            tx.execute_batch("INSERT INTO target_effects SELECT * FROM old_target_effects; DROP TABLE old_target_effects;")?;
+        }
+        if (version < target.min(23) && target >= 20) || (version < 28 && target >= 28) || (version < 29 && target >= 29) {
+            buff_table(&tx, target)?;
+        }
+        if version < 24 && target >= 24 { regional_tables(&tx, 24)?; }
+        if version < 25 && target >= 25 { ailment_tables(&tx)?; }
+        if version < 26 && target >= 26 { regional_tables(&tx, 26)?; tx.execute_batch(SCHEMA_INFECTION)?; }
+        if version < 27 && target >= 27 { caster_tables(&tx)?; }
+        if version < 30 && target >= 30 { ice_tables(&tx)?; }
+        if version < 31 && target >= 31 { bank_tables(&tx)?; }
         tx.pragma_update(None, "user_version", report.to_version)?;
     }
     schema_preflight(&tx, report.to_version)?;

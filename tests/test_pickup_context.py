@@ -1,4 +1,4 @@
-"""Version 1.1.0: native HP/MP stack and equipped-item pickup origin."""
+"""Version 1.2.0: native HP/MP stack and equipped-item pickup origin."""
 import struct
 import unittest
 
@@ -89,3 +89,29 @@ class PickupContextTests(unittest.TestCase):
         self.pickup(c,player,ui,item,oid,191,5)
         self.native.dispatch(c,player,[event(player,0x20,struct.pack('<5I',UNASSIGNED_ID,UNASSIGNED_ID,191,5,player))])
         self.assertEqual(tuple(c.get(ui+o) for o in (0x12e8,0x12f0,0x1800)),(0,0,0))
+
+
+    def test_partial_stack_origin_is_read_from_original_owning_array(self):
+        from unicorn import UC_HOOK_CODE
+        for definition,limit in ((191,5),(193,5),(70,500),(71,300)):
+            for container,slot in ((0,41),(2,20)):
+                with self.subTest(definition=definition,container=container):
+                    c,player,ui,item,_,oid,bag,quick=self.fixture(container,slot,limit,definition)
+                    for address in (0x468f70,0x468ad0):
+                        c.uc.hook_add(UC_HOOK_CODE,lambda *_:c.ret(0),begin=address,end=address)
+                    c.reading=False
+                    c.put(ui+0xf4,1);c.put(ui+0xf8,7);c.put(ui+0x1800,item)
+                    fresh=100000100
+                    self.native.dispatch(c,player,[event(player,0x20,struct.pack('<5I',oid,fresh,definition,limit-1,player))])
+                    held=c.get(ui+0x12e8)
+                    self.assertNotEqual(held,item)
+                    self.assertEqual(c.get(held+0x98),0)
+                    self.assertEqual(c.get(ui+0x12f0),item)
+                    self.assertEqual((c.get(ui+0xf4),c.get(ui+0xf8)),(container,slot))
+                    self.native.dispatch(c,player,[event(player,0x39,struct.pack('<II',oid,limit)),
+                        event(player,0x20,struct.pack('<5I',UNASSIGNED_ID,UNASSIGNED_ID,definition,limit-1,player)),
+                        event(player,0x22,struct.pack('<I',fresh))])
+                    self.assertEqual(c.uc.mem_read(item+0x46,1)[0]&4,0)
+                    self.assertEqual(int.from_bytes(c.uc.mem_read(item+0x9c,2),'little'),limit)
+                    self.assertEqual(c.call(0x4cca00,0x58cd28,[fresh]),0)
+                    self.assertEqual(tuple(c.get(ui+o) for o in (0x12e8,0x12f0,0x1800)),(0,0,0))

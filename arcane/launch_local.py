@@ -1,4 +1,4 @@
-"""Version 23.5.0: verified server-owned creature health displays."""
+"""Version 26.3.0: verified server-owned creature health displays."""
 import json
 import subprocess
 import sys
@@ -18,6 +18,8 @@ from arcane.client_projectile_patch import verify_projectile_patch
 from arcane.client_arrow_patch import verify_arrow_patch
 from arcane.client_loot_shop_patch import verify_loot_shop_patch
 from arcane.client_vitals_patch import verify_vitals_patch
+from arcane.client_frontier_patch import verify_frontier_patch, verify_infected_patch, verify_casters_patch, verify_pashat_patch, verify_ice_patch, verify_bank_patch
+from arcane.client_equipment_sale_patch import verify_equipment_sale_patch
 from arcane.client_image import verify_windows_image
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -55,8 +57,8 @@ def main():
     if sys.argv[1:]==['--display-settings']:
         show_settings()
         return 0
-    if sys.argv[1:] not in ([],['--vitals-off'],['--regional-off'],['--loot-shop-off'],['--arrows-off'],['--projectiles-off'],['--positions-off'],['--mp-shop-off'],['--sell-off'],['--shop-off'],['--arrival-off'],['--native-off']):
-        raise RuntimeError('Usage: python -m arcane.launch_local [--vitals-off | --regional-off | --loot-shop-off | --arrows-off | --projectiles-off | --positions-off | --mp-shop-off | --sell-off | --shop-off | --arrival-off | --native-off]')
+    if sys.argv[1:] not in ([],['--bank-off'],['--ice-off'],['--pashat-off'],['--casters-off'],['--infected-off'],['--frontier-off'],['--equipment-sale-off'],['--vitals-off'],['--regional-off'],['--loot-shop-off'],['--arrows-off'],['--projectiles-off'],['--positions-off'],['--mp-shop-off'],['--sell-off'],['--shop-off'],['--arrival-off'],['--native-off']):
+        raise RuntimeError('Usage: python -m arcane.launch_local [--bank-off | --ice-off | --pashat-off | --casters-off | --infected-off | --frontier-off | --equipment-sale-off | --vitals-off | --regional-off | --loot-shop-off | --arrows-off | --projectiles-off | --positions-off | --mp-shop-off | --sell-off | --shop-off | --arrival-off | --native-off]')
     native_dialogue=sys.argv[1:]!=['--native-off']
     arrival=native_dialogue and sys.argv[1:]!=['--arrival-off']
     shop=arrival and sys.argv[1:]!=['--shop-off']
@@ -68,6 +70,13 @@ def main():
     loot_shop=arrows and sys.argv[1:]!=['--loot-shop-off']
     regional=loot_shop and sys.argv[1:]!=['--regional-off']
     vitals=regional and sys.argv[1:]!=['--vitals-off']
+    equipment_sale=vitals and sys.argv[1:]!=['--equipment-sale-off']
+    frontier=equipment_sale and sys.argv[1:]!=['--frontier-off']
+    infected=frontier and sys.argv[1:]!=['--infected-off']
+    casters=infected and sys.argv[1:]!=['--casters-off']
+    pashat=casters and sys.argv[1:]!=['--pashat-off']
+    ice=pashat and sys.argv[1:]!=['--ice-off']
+    bank=ice and sys.argv[1:]!=['--bank-off']
     exe=ROOT/'runtime/ArcaneLocal.exe'
     if not exe.is_file():raise RuntimeError('ArcaneLocal.exe is missing')
     runtime_bytes=exe.read_bytes()
@@ -75,7 +84,14 @@ def main():
     if native_dialogue:
         verify_dialog_patch(runtime_bytes)
         if arrival:
-            if vitals: verify_vitals_patch(runtime_bytes)
+            if bank: verify_bank_patch(runtime_bytes)
+            elif ice: verify_ice_patch(runtime_bytes)
+            elif pashat: verify_pashat_patch(runtime_bytes)
+            elif casters: verify_casters_patch(runtime_bytes)
+            elif infected: verify_infected_patch(runtime_bytes)
+            elif frontier: verify_frontier_patch(runtime_bytes)
+            elif equipment_sale: verify_equipment_sale_patch(runtime_bytes)
+            elif vitals: verify_vitals_patch(runtime_bytes)
             elif loot_shop: verify_loot_shop_patch(runtime_bytes,regional=regional)
             elif arrows: verify_arrow_patch(runtime_bytes)
             elif projectiles: verify_projectile_patch(runtime_bytes)
@@ -98,7 +114,14 @@ def main():
         if arrows: expected['arrows']=True
         if loot_shop: expected['loot_shop']=True
         if regional: expected['regional']=True
-        if vitals: expected['vitals']=True
+        if vitals: expected.update(vitals=True,archery=True,stack_transfers=True,power_armor=True,detect_enemy=True)
+        if equipment_sale: expected.update(equipment_sale=True,sight=True,mobility=True)
+        if frontier: expected.update(frontier=True)
+        if infected: expected.update(infected=True)
+        if casters: expected.update(casters=True)
+        if pashat: expected.update(pashat=True)
+        if ice: expected.update(ice=True)
+        if bank: expected.update(bank=True)
         if server.ready['client_features']!=expected:
             raise RuntimeError('Rust server features do not match the prepared client.')
         display=apply_settings()
@@ -119,6 +142,13 @@ def main():
         if server.ready['startup']['migration']['to_version'] >= 12:
             print('Food / PP / food poisoning: ON. Pharmacy menu: food medicine (50 gold).',flush=True)
         print('James native loot sale: ON (bone 7 / leather 13 / Acheron blood 25 gold)' if regional else 'James native loot sale: ON (bone 7 / Acheron blood 25 gold)' if loot_shop else 'James native loot sale: OFF',flush=True)
+        print('Orc/Goblin frontier hunting: ON' if frontier else 'Orc/Goblin frontier hunting: OFF',flush=True)
+        print('Bank: ON' if bank else 'Bank: OFF',flush=True)
+        print('Ice Arrow: ON' if ice else 'Ice Arrow: OFF',flush=True)
+        print('Pashat Fireball: ON' if pashat else 'Pashat Fireball: OFF',flush=True)
+        print('Beholder and Confusion: ON' if casters else 'Beholder and Confusion: OFF',flush=True)
+        print('Slime/Zombie infection hunting: ON' if infected else 'Slime/Zombie infection hunting: OFF',flush=True)
+        print('Yahya equipment resale: ON' if equipment_sale else 'Yahya equipment resale: OFF',flush=True)
         print('Regional hunting: ON (I08 lizards/snakes, I09 snakes)' if regional else 'Regional hunting: OFF',flush=True)
         print('Original portals: 48 links / chat: portals',flush=True)
         print('Chat: map / exits / go K08 / maps / travel K09 / home / help / save / where',flush=True)

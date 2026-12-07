@@ -16,14 +16,19 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
+mod archery;
 mod arrows;
+mod buffs;
 mod combat;
 mod commands;
 mod dialogue;
 mod inventory;
+mod bank;
 mod medicine;
 mod monsters;
 mod spells;
+mod tactics;
+mod casters;
 mod vitals;
 
 #[derive(Clone, Debug, Serialize)]
@@ -32,6 +37,8 @@ struct HeldItem {
     item: Item,
     #[serde(skip_serializing_if = "Option::is_none")]
     corpse_id: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    original: Option<Item>,
 }
 
 pub type Frames = Vec<Vec<u8>>;
@@ -58,12 +65,14 @@ pub enum Travel {
     Edge,
     Teleport([u16; 3]),
     Portal(u32),
+    ReturnOrb(u32,u16),
 }
 #[derive(Clone, Default)]
 struct Population {
     encounters: Vec<Encounter>,
     npcs: Vec<Npc>,
     corpses: Vec<Corpse>,
+    tactics: BTreeMap<u32, Vec<store::tactics::TargetEffect>>,
 }
 struct Pending {
     character: SavedCharacter,
@@ -81,6 +90,8 @@ pub struct Snapshot<'a> {
     pub portal_occupied: &'a BTreeSet<u32>,
     pub teleport_origin: &'a Option<(String, [u16; 3])>,
     pub client_effects: &'a BTreeMap<u32, i64>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub target_effects: &'a BTreeMap<u32, Vec<store::tactics::TargetEffect>>,
     held_item: &'a Option<HeldItem>,
     open_corpse_id: Option<u32>,
     targets: Vec<&'a Encounter>,
@@ -94,9 +105,17 @@ pub struct Snapshot<'a> {
     casting_target: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     medicine_cast: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    buff_cast: Option<u32>,
     projectiles: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     arrows: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    monster_spells: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    bow_cast: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    bow_projectiles: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     monsters: Option<&'a BTreeMap<u32, monsters::Brain>>,
 }
@@ -111,6 +130,7 @@ pub struct LocalWorld<'a> {
     portal_occupied: BTreeSet<u32>,
     teleport_origin: Option<(String, [u16; 3])>,
     effect_deadlines: BTreeMap<u32, (i64, f64)>,
+    tactic_deadlines: BTreeMap<(u32, u32), (i64, f64)>,
     pending_effects: Option<BTreeMap<u32, i64>>,
     client_effects: BTreeMap<u32, i64>,
     motion_mode: u8,
@@ -128,12 +148,30 @@ pub struct LocalWorld<'a> {
     counter_attacks: Vec<(f64, u32, i64)>,
     windup: Option<spells::Windup>,
     medical_windup: Option<medicine::Windup>,
+    buff_windup: Option<buffs::Windup>,
     projectiles: Vec<spells::Flight>,
     projectile_control: bool,
+    pashat_spells: bool,
+    ice_arrow: bool,
+    return_orbs: bool,
+    higher_potions: bool,
+    martial_growth: bool,
     next_projectile_token: u32,
     arrows: Vec<arrows::Flight>,
+    bow_windup: Option<archery::Windup>,
+    bow_flights: Vec<archery::Flight>,
+    archery_control: bool,
+    stack_transfers: bool,
+    equipment_sale: bool,
+    sight: bool,
+    mobility: bool,
+    next_bow_token: u32,
     arrow_control: bool,
     regional_hunt: bool,
+    frontier_hunt: bool,
+    infected_hunt: bool,
+    caster_hunt: bool,
+    monster_spells: Vec<casters::Flight>,
     vitals_enabled: bool,
     vitals_epoch: u32,
     next_arrow_token: u32,
@@ -141,6 +179,7 @@ pub struct LocalWorld<'a> {
     monster_ai: bool,
     monsters: BTreeMap<u32, monsters::Brain>,
     native_enabled: bool,
+    bank_enabled: bool,
     native: Option<dialogue::Context>,
     native_epoch: u64,
     native_used_tokens: BTreeSet<[u32; 2]>,
@@ -205,6 +244,7 @@ fn npc_actor(
         active_effects: vec![],
         map_container: 0,
         map_slot: 0,
+        bank: false,
     }
 }
 fn creature_name(definition: u16) -> &'static str {
@@ -227,17 +267,27 @@ impl Population {
             )?);
         }
         for n in self.encounters.iter().filter(|n| n.state == "alive") {
-            events.push(world::spawn(
-                &npc_actor(
-                    n.wire_id,
-                    n.definition_id,
-                    creature_name(n.definition_id),
-                    &n.map,
-                    [n.x, n.y, n.z],
-                    n.hp,
-                ),
-                false,
-            )?);
+            let mut actor = npc_actor(
+                n.wire_id,
+                n.definition_id,
+                creature_name(n.definition_id),
+                &n.map,
+                [n.x, n.y, n.z],
+                n.hp,
+            );
+            for effect in self
+                .tactics
+                .get(&n.wire_id)
+                .into_iter()
+                .flatten()
+                .filter(|e| e.target_generation == n.generation)
+            {
+                actor.active_effects.push(world::Effect {
+                    ability_id: effect.ability_id,
+                    state: "ACTIVE".into(),
+                });
+            }
+            events.push(world::spawn(&actor, false)?);
         }
         for n in &self.corpses {
             events.push(world::spawn(
@@ -279,6 +329,7 @@ impl<'a> LocalWorld<'a> {
             portal_occupied,
             teleport_origin: None,
             effect_deadlines: BTreeMap::new(),
+            tactic_deadlines: BTreeMap::new(),
             pending_effects: None,
             client_effects: BTreeMap::new(),
             motion_mode: 0,
@@ -296,12 +347,30 @@ impl<'a> LocalWorld<'a> {
             counter_attacks: vec![],
             windup: None,
             medical_windup: None,
+            buff_windup: None,
             projectiles: vec![],
             projectile_control: false,
+            pashat_spells: false,
+            ice_arrow: false,
+            return_orbs: false,
+            higher_potions: false,
+            martial_growth: false,
             next_projectile_token: 1,
             arrows: vec![],
+            bow_windup: None,
+            bow_flights: vec![],
+            archery_control: false,
+            stack_transfers: false,
+            equipment_sale: false,
+            sight: false,
+            mobility: false,
+            next_bow_token: 1,
             arrow_control: false,
             regional_hunt: false,
+            frontier_hunt: false,
+            infected_hunt: false,
+            caster_hunt: false,
+            monster_spells: vec![],
             vitals_enabled: false,
             vitals_epoch: 0,
             next_arrow_token: 1,
@@ -309,6 +378,7 @@ impl<'a> LocalWorld<'a> {
             monster_ai: false,
             monsters: BTreeMap::new(),
             native_enabled: false,
+            bank_enabled: false,
             native: None,
             native_epoch: 0,
             native_used_tokens: BTreeSet::new(),
@@ -337,6 +407,7 @@ impl<'a> LocalWorld<'a> {
             portal_occupied: &self.portal_occupied,
             teleport_origin: &self.teleport_origin,
             client_effects: &self.client_effects,
+            target_effects: &self.population.tactics,
             held_item: &self.held_item,
             open_corpse_id: self.open_corpse_id,
             targets: self
@@ -354,8 +425,12 @@ impl<'a> LocalWorld<'a> {
             speed_bonus: self.speed_bonus,
             casting_target: self.windup.as_ref().map(|s| s.target.wire_id),
             medicine_cast: self.medical_windup.as_ref().map(|s| s.ability),
+            buff_cast: self.buff_windup.as_ref().map(|cast| cast.ability),
             projectiles: self.projectiles.len(),
             arrows: self.arrow_control.then_some(self.arrows.len()),
+            monster_spells: self.caster_hunt.then_some(self.monster_spells.len()),
+            bow_cast: self.bow_windup.as_ref().map(|w| w.target.wire_id),
+            bow_projectiles: self.archery_control.then_some(self.bow_flights.len()),
             monsters: self.monster_ai.then_some(&self.monsters),
         }
     }
@@ -366,11 +441,13 @@ impl<'a> LocalWorld<'a> {
         let owner = self.character.actor.id;
         let mut encounters = if (map == "OLD" && !self.arrow_control)
             || (store::combat::regional_map(map) && !self.regional_hunt)
+            || (store::combat::frontier_map(map) && !self.frontier_hunt)
         {
             vec![]
         } else {
             self.store.ensure_encounters(owner, map)?
         };
+        encounters.retain(|row| (self.infected_hunt || !matches!(row.definition_id,167|169)) && (self.caster_hunt || row.definition_id!=193));
         for row in &mut encounters {
             if let Some(due) = row
                 .respawn_due_epoch_ms
@@ -390,15 +467,18 @@ impl<'a> LocalWorld<'a> {
         } else {
             self.store.ensure_npcs(owner, map)?
         };
-        let corpses = if store::combat::regional_map(map) && !self.regional_hunt {
+        let mut corpses = if (store::combat::regional_map(map) && !self.regional_hunt)
+            || (store::combat::frontier_map(map) && !self.frontier_hunt) {
             vec![]
         } else {
             self.store.load_corpses(owner, map, clock.epoch_ms)?
         };
+        corpses.retain(|row| (self.infected_hunt || !matches!(row.definition_id,167|169)) && (self.caster_hunt || row.definition_id!=193));
         Ok(Population {
             encounters,
             npcs,
             corpses,
+            tactics: self.load_tactics(map, clock)?,
         })
     }
     fn bind_effect(&mut self, c: &SavedCharacter, clock: Clock) {
@@ -509,6 +589,17 @@ impl<'a> LocalWorld<'a> {
                 self.remove_effect(ability, g, out)?;
             }
         }
+        // Full-effect records omit the source tribe. Wait for the client's
+        // first READY so its local actor exists; expired or repeated READYs
+        // never reattach the effect or grant resources/experience.
+        if self.character.actor.appearance[10] == 7
+            && self.client_effects.contains_key(&rules::MEDITATION_ABILITY) {
+            let player = self.character.actor.object_id;
+            out.push(world::batch(player, &[
+                world::ability_effect(player, 0x1d, rules::MEDITATION_ABILITY)?,
+                world::ability_effect(player, 0x1c, rules::MEDITATION_ABILITY)?,
+            ], false)?);
+        }
         Ok(())
     }
     pub fn enter(&mut self, clock: Clock) -> Result<Frames> {
@@ -525,6 +616,9 @@ impl<'a> LocalWorld<'a> {
                 &[],
             )?
             .0;
+        if self.character.actor.nutrition.as_ref().is_some_and(|n|n.poisoned) {
+            if let Some(c)=self.store.tick_ailments(self.character.actor.id,self.character.revision,clock.epoch_ms)? { self.character=c; }
+        }
         let population = self.prepare_population(&self.character.actor.map, clock)?;
         let frame = population.frame(&self.character)?;
         let message = if self.arrow_control {
@@ -564,6 +658,10 @@ impl<'a> LocalWorld<'a> {
             "카림은 물약, 야흐야는 무기와 방어구를 판매합니다. 상인을 왼쪽 클릭하세요."
         } else if has("I09/drugseller") {
             "떠돌이 약장수를 왼쪽 클릭하면 물약을 살 수 있습니다. I: 소지품."
+        } else if self.caster_hunt && store::combat::frontier_map(&self.character.actor.map) {
+            "비홀더는 원거리 마법을 씁니다. 정신혼란으로 약화시킬 수 있습니다. 슬라임·좀비에 대비해 치료약을 준비하세요."
+        } else if self.infected_hunt && store::combat::frontier_map(&self.character.actor.map) {
+            "슬라임은 독, 좀비는 장티푸스를 옮깁니다. 약국에서 해독포션과 장티푸스약을 준비하세요."
         } else if !population.encounters.is_empty() {
             "C 키로 전투 모드를 바꾸고 가까운 적을 왼쪽 클릭해 공격하세요."
         } else {
@@ -582,6 +680,19 @@ impl<'a> LocalWorld<'a> {
         }
         Ok(())
     }
+    fn tick_poison(&mut self,clock:Clock,out:&mut Frames)->Result<()> {
+        // The committed actor is authoritative for this connection. Healthy
+        // players need no extra SQLite transaction on every game update.
+        if !self.character.actor.nutrition.as_ref().is_some_and(|n|n.poisoned) {return Ok(());}
+        if let Some(c)=self.store.tick_ailments(self.character.actor.id,self.character.revision,clock.epoch_ms)? {
+            if c.actor.hp != self.character.actor.hp {
+                self.interrupt_casts_with_notice(clock,true,out,"독 피해로 시전이 중단되었습니다. 해독포션을 사용하거나 다음 피해 전에 주문을 마치세요.")?;
+                out.push(world::batch(c.actor.object_id,&[world::health(c.actor.object_id,combat::native_resource(c.actor.hp)?)],false)?);
+            }
+            self.publish(c,clock,out)?;
+        }
+        Ok(())
+    }
     pub fn tick_effect(&mut self, clock: Clock) -> Result<Frames> {
         clock.validate()?;
         self.timeout(clock)?;
@@ -593,12 +704,28 @@ impl<'a> LocalWorld<'a> {
                 clock.epoch_ms,
                 &self.effects_due(clock),
             )?;
+            self.preserve_native_after_effect_expiry(&c, &expired, clock)?;
             self.publish(c, clock, &mut out)?;
             for (ability, g) in expired {
                 self.remove_effect(ability, g, &mut out)?;
             }
+            self.tick_tactics(clock, &mut out)?;
+            self.tick_poison(clock,&mut out)?;
         }
         Ok(out)
+    }
+    pub fn configure_martial_growth(&mut self, enabled: bool) -> Result<()> {
+        if self.entered { return Err(Error("martial growth configuration after entry")); }
+        self.martial_growth = enabled;
+        Ok(())
+    }
+    pub fn configure_higher_potions(&mut self, enabled:bool)->Result<()> {
+        if self.entered || enabled && !self.native_potions_enabled { return Err(Error("invalid higher potion configuration")); }
+        self.higher_potions=enabled; Ok(())
+    }
+    pub fn configure_return_orbs(&mut self, enabled:bool)->Result<()> {
+        if self.entered || enabled && !self.native_potions_enabled { return Err(Error("invalid return orb configuration")); }
+        self.return_orbs=enabled; Ok(())
     }
     pub fn travel(
         &mut self,
@@ -641,6 +768,15 @@ impl<'a> LocalWorld<'a> {
                 }
                 point.map(i32::from)
             }
+            Travel::ReturnOrb(id,definition) => {
+                let spec=rules::return_orb(definition).ok_or(Error("unknown return orb"))?;
+                if !self.return_orbs || c.hp==0 || spec.map!=dest.id
+                    || !dest.contains(spec.point[0].into(),spec.point[1].into(),0)
+                    || !self.items()?.iter().any(|i|i.wire_id==id && i.definition_id==definition
+                        && i.quantity>0 && matches!(i.container,0|2))
+                {return Err(Error("invalid return orb journey"));}
+                spec.point.map(i32::from)
+            }
             Travel::Portal(id) => {
                 self.catalog.get(&c.map)?;
                 let p = self
@@ -675,6 +811,7 @@ impl<'a> LocalWorld<'a> {
         self.prepare_effects(&candidate, clock);
         self.cancel_casts();
         self.cancel_projectiles(&mut out)?;
+        self.bind_tactics(&population.tactics, clock);
         self.pending = Some(Pending {
             character: candidate,
             population,
@@ -689,10 +826,13 @@ impl<'a> LocalWorld<'a> {
     fn complete_travel(&mut self, clock: Clock, out: &mut Frames) -> Result<()> {
         let p = self.pending.as_ref().ok_or(Error("no pending travel"))?;
         // Keep the old committed snapshot and pending request intact if SQL fails.
-        let (updated, _) = self.store.complete_travel_with_effects(
+        let orb=match p.kind { Travel::ReturnOrb(id,definition)=>Some((id,definition)),_=>None };
+        let before_orb=orb.and_then(|(id,_)|p.character.actor.items.as_ref()?.iter().find(|i|i.wire_id==id).cloned());
+        let (updated, _) = self.store.complete_travel_consuming_orb(
             &update(&p.character),
             clock.epoch_ms,
             &self.effects_due(clock),
+            orb,
         )?;
         // Keep the loading barrier through publication. In particular, the
         // wallet must wait for the READY reconciliation below, not precede it.
@@ -702,6 +842,16 @@ impl<'a> LocalWorld<'a> {
             .take()
             .ok_or(Error("pending travel disappeared"))?;
         self.install_population(p.population, clock);
+        if let Some(item)=before_orb {
+            let owner=self.character.actor.object_id;
+            let cancel=world::event(owner,0x20,&[
+                world::UNASSIGNED_ID.to_le_bytes(),world::UNASSIGNED_ID.to_le_bytes(),
+                u32::from(item.definition_id).to_le_bytes(),u32::from(item.quantity).to_le_bytes(),
+                owner.to_le_bytes()].concat());
+            let changed=if item.quantity==1 {world::event(owner,0x22,&item.wire_id.to_le_bytes())}
+                else {world::event(owner,0x39,&[item.wire_id.to_le_bytes(),u32::from(item.quantity-1).to_le_bytes()].concat())};
+            out.push(world::batch(owner,&[cancel,changed],false)?);
+        }
         self.last_hit = -100.0;
         self.last_melee = -100.0;
         self.last_heal = clock.monotonic;
@@ -844,6 +994,8 @@ impl<'a> LocalWorld<'a> {
                     g
                 };
                 self.ready = true;
+                self.tick_tactics(clock, &mut out)?;
+            self.tick_poison(clock,&mut out)?;
                 if self.pending_effects.is_some() {
                     self.finish_effects(clock, &mut out)?;
                 } else {
@@ -939,6 +1091,16 @@ impl<'a> LocalWorld<'a> {
                     return self.use_action(&a, clock).map(Some);
                 }
                 if a.kind == 1 {
+                    if self.equipped_bow().is_some()
+                        && (a.motion_mode != 0
+                            || !a.path.is_empty()
+                            || (a.x, a.y) != (self.character.actor.x, self.character.actor.y))
+                    {
+                        self.bow_windup = None;
+                        return Ok(Some(vec![
+                            self.say("멈춘 자리에서 대상을 다시 선택하세요.")?,
+                        ]));
+                    }
                     if let [world::Argument::Object(id)] = &a.args[..] {
                         if self
                             .population
@@ -980,6 +1142,7 @@ impl<'a> LocalWorld<'a> {
                     return Err(Error("invalid motion/preference mode"));
                 }
                 self.medical_windup = None;
+                self.buff_windup = None;
                 if opcode == 0x21e {
                     out.push(world::batch(
                         self.character.actor.object_id,
